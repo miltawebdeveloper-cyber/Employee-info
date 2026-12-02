@@ -1,0 +1,334 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  CopyCheck,
+  Printer,
+  Save,
+  Send,
+  RotateCcw,
+  AlertCircle,
+} from 'lucide-react';
+import {
+  DECLARATION_TEXT,
+  FORM_SECTIONS,
+  createEmptyEmployee,
+} from '../data/employeeSchema';
+
+export default function EmployeeForm({
+  mode = 'employee', // 'employee' | 'hr'
+  initialRecord = null,
+  includeExtended = false,
+  saving = false,
+  onCancel,
+  onSave,
+}) {
+  const isEmployeeMode = mode === 'employee';
+  const isEdit = Boolean(initialRecord);
+
+  const visibleSections = useMemo(
+    () =>
+      isEmployeeMode
+        ? FORM_SECTIONS.filter((sec) => !sec.hrOnly)
+        : FORM_SECTIONS,
+    [isEmployeeMode]
+  );
+
+  const [formData, setFormData] = useState(() => ({
+    ...createEmptyEmployee(),
+    ...(initialRecord || {}),
+  }));
+  const [activeSection, setActiveSection] = useState(visibleSections[0].id);
+  const [error, setError] = useState('');
+
+  const sectionProgress = useMemo(() => {
+    let completed = 0;
+    for (const sec of visibleSections) {
+      const fields = sec.fields
+        ? sec.fields
+        : sec.groups.flatMap((g) => g.fields);
+      const hasValue = fields.some((f) => String(formData[f.key] || '').trim() !== '');
+      if (hasValue) completed++;
+    }
+    return {
+      completed,
+      total: visibleSections.length,
+      percent: Math.round((completed / visibleSections.length) * 100),
+    };
+  }, [formData, visibleSections]);
+
+  const handleChange = (key, value) => {
+    setFormData((prev) => ({ ...prev, [key]: value }));
+    if (key === 'name' && error) {
+      setError('');
+    }
+  };
+
+  const copyPresentToPermanent = () => {
+    setFormData((prev) => ({ ...prev, permAddr: prev.presAddr }));
+  };
+
+  const handleReset = () => {
+    if (window.confirm('Clear all entered fields on this form?')) {
+      setFormData(createEmptyEmployee());
+      setError('');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleSubmit = (andPrint = false) => {
+    if (!formData.name || !formData.name.trim()) {
+      setError('Full Name is required before submitting.');
+      setActiveSection('personal');
+      const el = document.getElementById('section-personal');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
+    const cleaned = {};
+    for (const [k, v] of Object.entries(formData)) {
+      cleaned[k] = typeof v === 'string' ? v.trim() : v;
+    }
+
+    onSave(cleaned, andPrint);
+  };
+
+  const scrollToSection = (sectionId) => {
+    setActiveSection(sectionId);
+    const el = document.getElementById(`section-${sectionId}`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const renderField = (field) => {
+    const val = formData[field.key] ?? '';
+    const isTextarea = field.type === 'textarea';
+
+    return (
+      <div
+        key={field.key}
+        className={`form-field ${isTextarea ? 'form-field-full' : ''}`}
+      >
+        <label htmlFor={`field-${field.key}`}>
+          {field.label}
+          {field.required && <span className="req-star"> *</span>}
+        </label>
+
+        {field.type === 'select' ? (
+          <select
+            id={`field-${field.key}`}
+            value={val}
+            onChange={(e) => handleChange(field.key, e.target.value)}
+          >
+            <option value="">Select…</option>
+            {field.options.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        ) : isTextarea ? (
+          <textarea
+            id={`field-${field.key}`}
+            rows={3}
+            value={val}
+            placeholder={field.placeholder || ''}
+            onChange={(e) => handleChange(field.key, e.target.value)}
+          />
+        ) : (
+          <input
+            id={`field-${field.key}`}
+            type={field.type || 'text'}
+            min={field.min}
+            value={val}
+            placeholder={field.placeholder || ''}
+            onChange={(e) => handleChange(field.key, e.target.value)}
+          />
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="form-page">
+      <div className="form-page-header">
+        <div>
+          {!isEmployeeMode && onCancel && (
+            <button type="button" className="back-link" onClick={onCancel}>
+              <ArrowLeft size={16} />
+              Back to HR Directory
+            </button>
+          )}
+          <h2 className="form-page-title">
+            {isEmployeeMode
+              ? 'Employee Information Form'
+              : isEdit
+                ? `Edit Employee: ${initialRecord.name}`
+                : 'Add Employee Record (HR)'}
+          </h2>
+          <p className="form-page-sub">
+            {isEmployeeMode
+              ? 'Please fill in your personal, educational, and employment details accurately. Only Full Name is mandatory.'
+              : 'HR view includes internal "For HR Use Only" fields. All fields map directly to your Google Sheet & Excel columns.'}
+          </p>
+        </div>
+
+        <div className="progress-chip">
+          <div className="progress-chip-text">
+            <span>Sections started</span>
+            <strong>
+              {sectionProgress.completed} / {sectionProgress.total}
+            </strong>
+          </div>
+          <div className="progress-track">
+            <div
+              className="progress-fill"
+              style={{ width: `${sectionProgress.percent}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="form-layout">
+        <aside className="form-sidebar">
+          <div className="sidebar-card">
+            <div className="sidebar-title">Sections</div>
+            <nav className="section-nav">
+              {visibleSections.map((sec, idx) => (
+                <button
+                  key={sec.id}
+                  type="button"
+                  className={`section-nav-item ${activeSection === sec.id ? 'active' : ''}`}
+                  onClick={() => scrollToSection(sec.id)}
+                >
+                  <span className="nav-step">{idx + 1}</span>
+                  <span className="nav-label">{sec.title}</span>
+                </button>
+              ))}
+            </nav>
+          </div>
+        </aside>
+
+        <form
+          className="form-main"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSubmit(false);
+          }}
+        >
+          {error && (
+            <div className="alert alert-error">
+              <AlertCircle size={16} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {visibleSections.map((section) => (
+            <section
+              key={section.id}
+              id={`section-${section.id}`}
+              className="card form-section-card"
+            >
+              <div className="section-header">
+                <div>
+                  <h3>
+                    {section.title}
+                    {!isEmployeeMode && section.extended && !includeExtended && (
+                      <span className="badge-muted">Local / Print only</span>
+                    )}
+                  </h3>
+                  <p>{section.subtitle}</p>
+                </div>
+
+                {section.id === 'address' && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={copyPresentToPermanent}
+                  >
+                    <CopyCheck size={14} />
+                    Same as Present Address
+                  </button>
+                )}
+              </div>
+
+              {section.id === 'declaration' && (
+                <div className="declaration-box">{DECLARATION_TEXT}</div>
+              )}
+
+              {section.fields && (
+                <div className="fields-grid">{section.fields.map(renderField)}</div>
+              )}
+
+              {section.groups && (
+                <div className="groups-stack">
+                  {section.groups.map((group) => (
+                    <div key={group.label} className="sub-group">
+                      <div className="sub-group-title">{group.label}</div>
+                      <div className="fields-grid">{group.fields.map(renderField)}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          ))}
+
+          <div className="sticky-form-bar">
+            <div className="sticky-hint">
+              {error ? (
+                <span className="text-danger">{error}</span>
+              ) : (
+                <span>Fields marked with * are required</span>
+              )}
+            </div>
+            <div className="sticky-actions">
+              {isEmployeeMode ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleReset}
+                  disabled={saving}
+                >
+                  <RotateCcw size={15} />
+                  Clear Form
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={onCancel}
+                  disabled={saving}
+                >
+                  Cancel
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => handleSubmit(true)}
+                disabled={saving}
+              >
+                <Printer size={16} />
+                {saving
+                  ? 'Saving…'
+                  : isEmployeeMode
+                    ? 'Submit & Print Copy'
+                    : 'Save & Print'}
+              </button>
+
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {isEmployeeMode ? <Send size={16} /> : <Save size={16} />}
+                {saving
+                  ? 'Submitting…'
+                  : isEmployeeMode
+                    ? 'Submit Information'
+                    : isEdit
+                      ? 'Update Employee'
+                      : 'Save Employee'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

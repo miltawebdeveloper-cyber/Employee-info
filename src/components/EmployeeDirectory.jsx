@@ -1,0 +1,270 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Search,
+  UserPlus,
+  Printer,
+  Pencil,
+  Trash2,
+  FileSpreadsheet,
+  Upload,
+  CheckCircle2,
+  AlertCircle,
+  Users,
+  ShieldCheck,
+  Building2,
+} from 'lucide-react';
+
+export default function EmployeeDirectory({
+  records,
+  isConnected,
+  includeExtended,
+  syncing,
+  onAdd,
+  onEdit,
+  onDelete,
+  onPrint,
+  onImportClick,
+  onOpenSheetSetup,
+}) {
+  const [query, setQuery] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return [...records]
+      .filter((r) => {
+        if (!q) return true;
+        return [
+          r.name,
+          r.email,
+          r.ph1,
+          r.ph2,
+          r.pan,
+          r.aadhaar,
+          r.hrId,
+          r.hrDept,
+          r.hrTitle,
+          r.c1Des,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(q);
+      })
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [records, query]);
+
+  const stats = useMemo(() => {
+    const total = records.length;
+    const consented = records.filter((r) => r.consent === 'Yes').length;
+    const withDept = records.filter((r) => r.hrDept || r.c1Co).length;
+    return { total, consented, withDept };
+  }, [records]);
+
+  return (
+    <div className="directory-container">
+      <div className="stats-grid">
+        <div className="stat-card">
+          <div className="stat-icon stat-icon-blue">
+            <Users size={18} />
+          </div>
+          <div>
+            <div className="stat-label">Total Employees</div>
+            <div className="stat-value">{stats.total}</div>
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-icon stat-icon-green">
+            <ShieldCheck size={18} />
+          </div>
+          <div>
+            <div className="stat-label">Declaration Agreed</div>
+            <div className="stat-value">
+              {stats.consented}
+              <span className="stat-sub"> / {stats.total}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-icon stat-icon-slate">
+            <FileSpreadsheet size={18} />
+          </div>
+          <div>
+            <div className="stat-label">Sheet Column Schema</div>
+            <div className="stat-value-sm">
+              {includeExtended ? '68 Columns (Excel + Bank & HR)' : '58 Exact Excel Columns'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card directory-card">
+        <div className="directory-toolbar">
+          <div className="search-box">
+            <Search size={16} className="search-icon" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by name, email, phone, PAN, Aadhaar, or employee ID..."
+              aria-label="Search employees"
+            />
+            {query && (
+              <button
+                type="button"
+                className="clear-search"
+                onClick={() => setQuery('')}
+                title="Clear search"
+              >
+                ×
+              </button>
+            )}
+          </div>
+          <div className="toolbar-meta">
+            Showing {filtered.length} of {records.length} record{records.length === 1 ? '' : 's'}
+          </div>
+        </div>
+
+        {records.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-icon">
+              <Building2 size={32} />
+            </div>
+            <h3>No employee records yet</h3>
+            <p>
+              Add an employee using the form, import your existing Excel/CSV file, or connect your
+              Google Sheet to load existing rows.
+            </p>
+            <div className="empty-actions">
+              <button type="button" className="btn btn-primary" onClick={onAdd}>
+                <UserPlus size={16} />
+                Add First Employee
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={onImportClick}>
+                <Upload size={16} />
+                Import Excel / CSV
+              </button>
+              {!isConnected && (
+                <button type="button" className="btn btn-secondary" onClick={onOpenSheetSetup}>
+                  <FileSpreadsheet size={16} />
+                  Connect Google Sheet
+                </button>
+              )}
+            </div>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="empty-state compact">
+            <p>No employees match &ldquo;{query}&rdquo;.</p>
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="emp-table">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>Contact</th>
+                  <th>Identity / Statutory</th>
+                  <th>Designation / Dept</th>
+                  <th>Consent</th>
+                  <th className="th-actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((rec) => {
+                  const roleSummary =
+                    [rec.hrTitle || rec.c1Des, rec.hrDept || rec.c1Co].filter(Boolean).join(' · ') ||
+                    '—';
+                  const idSummary = [
+                    rec.pan ? `PAN: ${rec.pan}` : '',
+                    rec.aadhaar ? `Aadhaar: ${rec.aadhaar}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+
+                  return (
+                    <tr key={rec._id}>
+                      <td>
+                        <div className="emp-name-cell">
+                          <div className="avatar">
+                            {(rec.name || '?').trim().charAt(0).toUpperCase()}
+                          </div>
+                          <div>
+                            <div className="emp-name">{rec.name || '(Unnamed)'}</div>
+                            <div className="emp-sub">
+                              {rec.hrId ? `ID: ${rec.hrId}` : rec.dob ? `DOB: ${rec.dob}` : 'Record'}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="cell-main">{rec.email || '—'}</div>
+                        <div className="cell-sub">{rec.ph1 || rec.ph2 || 'No phone'}</div>
+                      </td>
+                      <td>
+                        <div className="cell-main">{idSummary || '—'}</div>
+                        <div className="cell-sub">
+                          {rec.pf ? `PF/UAN: ${rec.pf}` : rec.esic ? `ESIC: ${rec.esic}` : ''}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="cell-main">{roleSummary}</div>
+                        <div className="cell-sub">{rec.hrStatus || ''}</div>
+                      </td>
+                      <td>
+                        {rec.consent === 'Yes' ? (
+                          <span className="pill pill-green">
+                            <CheckCircle2 size={13} />
+                            Agreed
+                          </span>
+                        ) : rec.consent === 'No' ? (
+                          <span className="pill pill-red">
+                            <AlertCircle size={13} />
+                            Declined
+                          </span>
+                        ) : (
+                          <span className="pill pill-neutral">Pending</span>
+                        )}
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            onClick={() => onPrint(rec)}
+                            title="Print employee form"
+                          >
+                            <Printer size={15} />
+                            <span>Print</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            onClick={() => onEdit(rec)}
+                            title="Edit employee"
+                          >
+                            <Pencil size={15} />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-danger"
+                            disabled={syncing}
+                            onClick={() => onDelete(rec)}
+                            title="Delete employee"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
