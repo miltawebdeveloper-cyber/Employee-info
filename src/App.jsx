@@ -53,13 +53,43 @@ function persistBrowserOnlyRecords(list) {
   saveLocalRecords(list.filter((r) => !r._sheetRow));
 }
 
+/**
+ * HR session for this browser tab, so a page refresh keeps HR where they were.
+ * Held in sessionStorage: it belongs to this tab only and is gone when the tab closes.
+ * It also ends when HR presses Lock, or after 8 hours without any activity.
+ */
+const HR_SESSION_KEY = 'employee_info_hr_session_v1';
+const HR_SESSION_MS = 8 * 60 * 60 * 1000;
+
+function loadHrSession() {
+  try {
+    const session = JSON.parse(sessionStorage.getItem(HR_SESSION_KEY) || 'null');
+    if (session && session.expiresAt > Date.now()) return session;
+  } catch {
+    // unreadable: treat as no session
+  }
+  sessionStorage.removeItem(HR_SESSION_KEY);
+  return null;
+}
+
+function saveHrSession(session) {
+  sessionStorage.setItem(HR_SESSION_KEY, JSON.stringify({ ...session, expiresAt: Date.now() + HR_SESSION_MS }));
+}
+
+function clearHrSession() {
+  sessionStorage.removeItem(HR_SESSION_KEY);
+}
+
 export default function App() {
   const isStrictEmployeeLink =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('view') === 'form';
 
-  const [portalMode, setPortalMode] = useState('employee'); // 'employee' | 'hr'
-  const [hrUnlocked, setHrUnlocked] = useState(false);
+  // HR session saved before a page refresh (never restored on the employee-only link)
+  const [savedSession] = useState(() => (isStrictEmployeeLink ? null : loadHrSession()));
+
+  const [portalMode, setPortalMode] = useState(savedSession?.portalMode === 'hr' ? 'hr' : 'employee'); // 'employee' | 'hr'
+  const [hrUnlocked, setHrUnlocked] = useState(Boolean(savedSession));
   const [hrAuthOpen, setHrAuthOpen] = useState(false);
 
   // Employee self-service state
@@ -71,9 +101,12 @@ export default function App() {
   // Rows from Google Sheets are kept in memory only; localStorage holds just the records
   // that exist solely in this browser (no sheet connected, or not yet pushed to it).
   const [records, setRecords] = useState(() => loadBrowserOnlyRecords());
-  // HR passcode verified by the Apps Script, kept in memory while the HR Portal is unlocked
-  const [hrPasscode, setHrPasscode] = useState('');
-  const [hrView, setHrView] = useState('list'); // 'list' | 'form'
+  // HR passcode verified by the Apps Script, kept for this tab's HR session (see loadHrSession)
+  const [hrPasscode, setHrPasscode] = useState(savedSession?.passcode || '');
+  // An open "Add Employee" form comes back straight away; an edit form reopens once its record loads
+  const [hrView, setHrView] = useState(
+    savedSession?.view === 'form' && !savedSession.editingId ? 'form' : 'list'
+  ); // 'list' | 'form'
   const [editingRecord, setEditingRecord] = useState(null);
 
   const [scriptUrl, setScriptUrl] = useState(() => getSavedScriptUrl());
@@ -90,6 +123,19 @@ export default function App() {
 
   const fileInputRef = useRef(null);
   const exportMenuRef = useRef(null);
+  const topbarRef = useRef(null);
+
+  // Share the top bar's height (it can wrap on narrow screens) so pinned content sits right below it
+  useEffect(() => {
+    const topbar = topbarRef.current;
+    if (!topbar) return undefined;
+    const update = () =>
+      document.documentElement.style.setProperty('--topbar-height', `${topbar.offsetHeight}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(topbar);
+    return () => observer.disconnect();
+  }, []);
 
   const showToast = useCallback((text, type = 'success') => {
     setToast({ text, type, id: Date.now() });
@@ -146,6 +192,54 @@ export default function App() {
     [scriptUrl, includeExtended, hrPasscode, showToast, sheetErrorMessage]
   );
 
+  // After a refresh: reload the records and reopen the employee HR was editing.
+  // If the passcode no longer works (changed in the Apps Script), HR must unlock again.
+  const sessionRestored = useRef(false);
+  useEffect(() => {
+    if (!savedSession || sessionRestored.current) return;
+    sessionRestored.current = true;
+
+    const reopenEditing = (list) => {
+      if (savedSession.view !== 'form' || !savedSession.editingId) return;
+      const record = list.find((r) => r._id === savedSession.editingId);
+      if (record) {
+        setEditingRecord(record);
+        setHrView('form');
+      }
+    };
+
+    if (!scriptUrl) {
+      reopenEditing(records);
+      return;
+    }
+    syncFromSheet(scriptUrl, includeExtended, true, savedSession.passcode)
+      .then((res) => reopenEditing(res.records))
+      .catch((err) => {
+        if (err.code === 'UNAUTHORIZED' || err.code === 'PASSCODE_NOT_SET') {
+          clearHrSession();
+          setHrUnlocked(false);
+          setHrPasscode('');
+          setPortalMode('employee');
+          showToast('Your HR session has ended. Please unlock the HR Portal again.', 'error');
+        } else {
+          showToast(err.message || 'Could not reach Google Sheets.', 'error');
+        }
+      });
+    // Runs once, on the first render after a refresh
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep the tab's HR session in step with where HR is (each change also extends the 8 hours)
+  useEffect(() => {
+    if (!hrUnlocked) return;
+    saveHrSession({
+      passcode: scriptUrl ? hrPasscode : '',
+      portalMode,
+      view: hrView,
+      editingId: editingRecord?._id || null,
+    });
+  }, [hrUnlocked, hrPasscode, portalMode, hrView, editingRecord, scriptUrl]);
+
   const handleOpenHrPortal = () => {
     if (hrUnlocked) {
       setPortalMode('hr');
@@ -173,6 +267,7 @@ export default function App() {
   };
 
   const handleLockHrPortal = () => {
+    clearHrSession();
     setHrUnlocked(false);
     setHrPasscode('');
     // Drop employee data loaded from the sheet; keep only this browser's own records
@@ -430,7 +525,7 @@ export default function App() {
   return (
     <>
       <div className="app-shell">
-        <header className="topbar">
+        <header className="topbar" ref={topbarRef}>
           <div className="topbar-inner">
             <div
               className="brand"

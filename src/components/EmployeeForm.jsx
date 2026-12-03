@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CopyCheck,
@@ -24,6 +24,22 @@ export default function EmployeeForm({
 }) {
   const isEmployeeMode = mode === 'employee';
   const isEdit = Boolean(initialRecord);
+  // HR form: the title block stays pinned under the top bar while scrolling
+  const pinHeader = !isEmployeeMode;
+  const pageRef = useRef(null);
+  const headerRef = useRef(null);
+
+  // The sidebar and section jumps are offset by the pinned header's height
+  useEffect(() => {
+    const page = pageRef.current;
+    const header = headerRef.current;
+    if (!pinHeader || !page || !header) return undefined;
+    const update = () => page.style.setProperty('--form-header-height', `${header.offsetHeight}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [pinHeader]);
 
   const visibleSections = useMemo(
     () =>
@@ -206,8 +222,8 @@ export default function EmployeeForm({
   };
 
   return (
-    <div className="form-page">
-      <div className="form-page-header">
+    <div className={`form-page ${pinHeader ? 'has-pinned-header' : ''}`} ref={pageRef}>
+      <div className={`form-page-header ${pinHeader ? 'is-pinned' : ''}`} ref={headerRef}>
         <div>
           {!isEmployeeMode && onCancel && (
             <button type="button" className="back-link" onClick={onCancel}>

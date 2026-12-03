@@ -42,3 +42,4 @@ The Web App URL is part of the public website, so the script enforces access its
 - **Anyone** can add a new employee submission. That is what the employee form does.
 - **Only with the HR passcode** can anyone list, edit, delete or import employees, or set up the sheet headers. Opening the URL in a browser returns no employee data.
 - Employee data loaded from the sheet is kept in memory while the HR Portal is unlocked, not saved in the browser.
+- Refreshing the page keeps HR on the same screen (the list, or the employee being edited). The HR session belongs to that browser tab only and ends when HR presses **Lock**, closes the tab, or after 8 hours without activity.

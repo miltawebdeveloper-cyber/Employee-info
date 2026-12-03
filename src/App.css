@@ -635,6 +635,27 @@ textarea {
   top: 84px;
 }
 
+/* HR Add / Edit form: back link, title and note stay pinned under the top bar while the
+   form scrolls. --topbar-height and --form-header-height are measured by the app. */
+.form-page-header.is-pinned {
+  position: sticky;
+  top: var(--topbar-height, 64px);
+  z-index: 25;
+  margin: 0 -20px 20px;
+  padding: 14px 20px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.form-page.has-pinned-header .form-sidebar {
+  top: calc(var(--topbar-height, 64px) + var(--form-header-height, 0px) + 16px);
+}
+
+/* Jumping to a section stops below the pinned header, not behind it */
+.form-page.has-pinned-header .form-section-card {
+  scroll-margin-top: calc(var(--topbar-height, 64px) + var(--form-header-height, 0px) + 16px);
+}
+
 .sidebar-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1712,6 +1733,11 @@ textarea {
 
   .sign-row {
     grid-template-columns: 1fr;
+  }
+
+  /* On phones a pinned header would take too much of the screen */
+  .form-page-header.is-pinned {
+    position: static;
   }
 
   .sticky-form-bar {
