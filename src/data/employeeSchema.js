@@ -90,8 +90,8 @@ export const FORM_SECTIONS = [
     subtitle: 'Basic identity and contact information',
     fields: [
       { key: 'name', label: 'Full Name', required: true, placeholder: 'Enter full legal name' },
-      { key: 'dob', label: 'Date of Birth', type: 'date' },
-      { key: 'gender', label: 'Gender', type: 'select', options: ['Female', 'Male', 'Other'] },
+      { key: 'dob', label: 'Date of Birth', required: true, type: 'date' },
+      { key: 'gender', label: 'Gender', required: true, type: 'select', options: ['Female', 'Male', 'Other'] },
       {
         key: 'blood',
         label: 'Blood Group',
@@ -104,9 +104,9 @@ export const FORM_SECTIONS = [
         type: 'select',
         options: ['Single', 'Married', 'Divorced', 'Widowed'],
       },
-      { key: 'email', label: 'Email ID', type: 'email', placeholder: 'name@example.com' },
-      { key: 'ph1', label: 'Phone Number 1', type: 'tel', placeholder: '+91 98765 43210' },
-      { key: 'ph2', label: 'Phone Number 2', type: 'tel', placeholder: 'Optional alternate number' },
+      { key: 'email', label: 'Email ID', required: true, type: 'email', placeholder: 'name@example.com' },
+      { key: 'ph1', label: 'Phone Number 1', required: true, type: 'tel', format: 'phone', placeholder: '+91 98765 43210' },
+      { key: 'ph2', label: 'Phone Number 2', type: 'tel', format: 'phone', placeholder: 'Optional alternate number' },
     ],
   },
   {
@@ -114,10 +114,11 @@ export const FORM_SECTIONS = [
     title: 'Emergency Contact',
     subtitle: 'Person to notify in case of an emergency',
     fields: [
-      { key: 'ecNo', label: 'Emergency Contact Number', type: 'tel', placeholder: '+91 98765 43210' },
+      { key: 'ecNo', label: 'Emergency Contact Number', required: true, type: 'tel', format: 'phone', placeholder: '+91 98765 43210' },
       {
         key: 'ecName',
         label: 'Emergency Contact Name & Relation',
+        required: true,
         placeholder: 'e.g. Rajesh Kumar (Father)',
       },
     ],
@@ -130,12 +131,14 @@ export const FORM_SECTIONS = [
       {
         key: 'presAddr',
         label: 'Present Address With Pincode',
+        required: true,
         type: 'textarea',
         placeholder: 'Door No, Street, Area, City, State - Pincode',
       },
       {
         key: 'permAddr',
         label: 'Permanent Address With Pincode',
+        required: true,
         type: 'textarea',
         placeholder: 'Door No, Street, Area, City, State - Pincode',
       },
@@ -157,8 +160,8 @@ export const FORM_SECTIONS = [
     title: 'Identity & Statutory Documents',
     subtitle: 'Government IDs and statutory registration numbers',
     fields: [
-      { key: 'aadhaar', label: 'Aadhaar Number', placeholder: '12-digit Aadhaar number' },
-      { key: 'pan', label: 'PAN Number', placeholder: 'ABCDE1234F' },
+      { key: 'aadhaar', label: 'Aadhaar Number', required: true, format: 'aadhaar', inputMode: 'numeric', placeholder: '12-digit Aadhaar number' },
+      { key: 'pan', label: 'PAN Number', required: true, format: 'pan', uppercase: true, placeholder: 'ABCDE1234F' },
       { key: 'dl', label: 'Driving License' },
       { key: 'voter', label: 'Voter ID' },
       { key: 'passport', label: 'Passport' },
@@ -252,13 +255,13 @@ export const FORM_SECTIONS = [
   {
     id: 'bank',
     title: 'Bank & Payroll Details',
-    subtitle: 'Used for salary disbursement & HR records (optional extended columns)',
+    subtitle: 'Used for salary disbursement & HR records',
     extended: true,
     fields: [
-      { key: 'acctName', label: 'Account Holder Name' },
-      { key: 'bank', label: 'Bank Name and Branch' },
-      { key: 'acctNo', label: 'Account Number' },
-      { key: 'ifsc', label: 'IFSC Code' },
+      { key: 'acctName', label: 'Account Holder Name', required: true },
+      { key: 'bank', label: 'Bank Name and Branch', required: true },
+      { key: 'acctNo', label: 'Account Number', required: true },
+      { key: 'ifsc', label: 'IFSC Code', required: true, format: 'ifsc', uppercase: true, placeholder: 'e.g. SBIN0001234' },
     ],
   },
   {
@@ -269,6 +272,7 @@ export const FORM_SECTIONS = [
       {
         key: 'consent',
         label: 'Do you agree to the above declaration & consent?',
+        required: true,
         type: 'select',
         options: ['Yes', 'No'],
       },
@@ -277,7 +281,7 @@ export const FORM_SECTIONS = [
   {
     id: 'hr',
     title: 'For HR Use Only',
-    subtitle: 'Internal onboarding fields (optional extended columns)',
+    subtitle: 'Internal onboarding fields',
     extended: true,
     hrOnly: true,
     fields: [

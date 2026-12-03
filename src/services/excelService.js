@@ -1,5 +1,7 @@
-import * as XLSX from 'xlsx';
 import { getColumns, recordToRow, rowToRecord } from '../data/employeeSchema';
+
+// The Excel library is large, so it's only downloaded when HR imports or exports a file
+const loadXlsx = () => import('xlsx');
 
 function csvEscape(value) {
   const str = String(value ?? '');
@@ -18,7 +20,8 @@ export function exportToCsv(records, includeExtended = false) {
   triggerDownload(blob, 'employees.csv');
 }
 
-export function exportToExcel(records, includeExtended = false) {
+export async function exportToExcel(records, includeExtended = false) {
+  const XLSX = await loadXlsx();
   const cols = getColumns(includeExtended);
   const headers = cols.map((c) => c.header);
   const rows = records.map((rec) => recordToRow(rec, includeExtended));
@@ -34,7 +37,7 @@ export function exportToExcel(records, includeExtended = false) {
 }
 
 export async function parseSpreadsheetFile(file) {
-  const buffer = await file.arrayBuffer();
+  const [XLSX, buffer] = await Promise.all([loadXlsx(), file.arrayBuffer()]);
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
   const firstSheetName = workbook.SheetNames[0];
   if (!firstSheetName) {

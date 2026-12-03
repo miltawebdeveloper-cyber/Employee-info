@@ -466,6 +466,56 @@ textarea {
   color: var(--text-muted);
 }
 
+.pill-amber {
+  background: var(--amber-soft);
+  color: var(--amber);
+  cursor: help;
+}
+
+/* "Incomplete" / "Possible duplicate" flags under an employee's name */
+.emp-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.emp-flags .pill {
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+
+/* Toolbar buttons that show only flagged records */
+.flag-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.flag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border: 1px solid #fcd34d;
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.flag-chip:hover {
+  border-color: var(--amber);
+}
+
+.flag-chip.active {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #fff;
+}
+
 .row-actions {
   display: flex;
   justify-content: flex-end;
@@ -743,6 +793,41 @@ textarea {
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
 
+/* Mandatory field left empty (or invalid) after a submit attempt */
+.form-field.has-error input,
+.form-field.has-error select,
+.form-field.has-error textarea {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.form-field.has-error input:focus,
+.form-field.has-error select:focus,
+.form-field.has-error textarea:focus {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.15);
+}
+
+/* PAN / IFSC: shown in capitals while typing (saved in capitals on submit) */
+.form-field input.input-uppercase {
+  text-transform: uppercase;
+}
+
+.form-field input.input-uppercase::placeholder {
+  text-transform: none;
+}
+
+.field-error {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--danger);
+}
+
+.section-nav-item.has-error .nav-step {
+  background: var(--danger);
+  color: #fff;
+}
+
 .groups-stack {
   display: flex;
   flex-direction: column;
@@ -773,6 +858,35 @@ textarea {
   color: #334155;
   font-size: 13.5px;
   margin-bottom: 14px;
+}
+
+/* Blank Date / Employee Signature boxes in the HR form's declaration section */
+.sign-row {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.sign-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #334155;
+}
+
+.sign-box {
+  height: 42px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.sign-name {
+  margin-top: 2px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #000;
 }
 
 .sticky-form-bar {
@@ -943,38 +1057,6 @@ textarea {
   line-height: 1.45;
 }
 
-.schema-toggle {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.radio-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 11px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  cursor: pointer;
-  font-size: 12.5px;
-}
-
-.radio-card input {
-  margin-top: 2px;
-}
-
-.radio-card strong {
-  display: block;
-  margin-bottom: 2px;
-  color: var(--text);
-}
-
-.radio-card span {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
 .modal-actions-grid {
   display: flex;
   flex-wrap: wrap;
@@ -1036,6 +1118,10 @@ textarea {
   background: var(--danger);
 }
 
+.toast-warning {
+  background: var(--amber);
+}
+
 .toast button {
   background: transparent;
   border: none;
@@ -1056,9 +1142,13 @@ textarea {
   }
 }
 
-/* Print View */
+/* Print View: laid out off screen (not display:none) so it can be measured into pages */
 #print-view {
-  display: none;
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Employee-first & HR Portal additions */
@@ -1280,6 +1370,261 @@ textarea {
   background: var(--surface);
 }
 
+/* A4 page; the print view is laid out at the desktop form width and scaled to fit */
+@page {
+  size: A4;
+  margin: 8mm;
+}
+
+/* Printable employee form, shared by Print and Download PDF.
+   On screen it is only rendered inside the off-screen PDF capture. */
+.print-doc {
+  width: 940px;
+  color: var(--text);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Shadows print blurry; borders carry the card shape on paper */
+.print-doc .card {
+  box-shadow: none;
+}
+
+/* Never split a section card or sub-group across pages */
+.print-doc .pf-card,
+.print-doc .sub-group {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* Letterhead: logo | centred title | photo box, all vertically centred,
+   with a rule underneath separating it from the first section */
+.print-doc .pf-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 28px;
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+  border-bottom: 1.5px solid var(--border-strong);
+}
+
+.print-doc .pf-logo {
+  display: block;
+  width: auto;
+  height: 120px;
+}
+
+.print-doc .pf-title-block {
+  text-align: center;
+}
+
+.print-doc .pf-title-block .form-page-title {
+  font-size: 26px;
+  letter-spacing: 0.01em;
+}
+
+.print-doc .pf-title-block .form-page-sub {
+  margin: 10px auto 0;
+  max-width: 400px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  text-wrap: balance;
+}
+
+/* 35 × 45 mm passport photo at the printed scale (194mm = 940px) */
+.print-doc .pf-photo-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 170px;
+  height: 218px;
+  padding: 12px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 6px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+/* Each laid-out A4 page starts on a new sheet */
+.print-doc .pf-page + .pf-page {
+  break-before: page;
+  page-break-before: always;
+}
+
+/* "(continued)" on a section that carries over from the previous page */
+.print-doc .pf-continued {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+/* Employment history table: same borders, greys and type as the form's boxes */
+.print-doc .pf-table-wrap {
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.print-doc .pf-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13.5px;
+}
+
+.print-doc .pf-table th {
+  padding: 8px 10px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-strong);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.print-doc .pf-table td {
+  height: 38px;
+  padding: 6px 10px;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.print-doc .pf-table tbody tr + tr td {
+  border-top: 1px solid var(--border);
+}
+
+.print-doc .pf-table th + th,
+.print-doc .pf-table td + td {
+  border-left: 1px solid var(--border);
+}
+
+.print-doc .pf-table .pf-col-num {
+  width: 38px;
+}
+
+.print-doc .pf-table .pf-cell-num {
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* Compact spacing (same look as the HR form) so the record fits on 3 A4 pages */
+
+/* Space between section cards (the PDF download reads this value too) */
+.print-doc .form-main {
+  gap: 20px;
+}
+
+.print-doc .form-section-card {
+  padding: 12px 16px 14px;
+}
+
+.print-doc .section-header {
+  padding-bottom: 7px;
+  margin-bottom: 9px;
+}
+
+.print-doc .section-header h3 {
+  font-size: 15px;
+}
+
+.print-doc .section-header p {
+  margin-top: 0;
+  font-size: 12px;
+}
+
+/* Keep 3 fields per row like the desktop form */
+.print-doc .fields-grid {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px 12px;
+}
+
+.print-doc .form-field {
+  gap: 3px;
+}
+
+.print-doc .form-field label {
+  font-size: 12px;
+}
+
+.print-doc .groups-stack {
+  gap: 8px;
+}
+
+.print-doc .sub-group {
+  padding: 8px 12px 10px;
+}
+
+.print-doc .sub-group-title {
+  margin-bottom: 5px;
+  font-size: 12px;
+}
+
+.print-doc .declaration-box {
+  padding: 8px 12px;
+  margin-bottom: 9px;
+  font-size: 13px;
+}
+
+/* Read-only boxes that look like the form's input, select and textarea */
+.print-doc .pf-input {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 33px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.print-doc .pf-input-textarea {
+  min-height: 56px;
+}
+
+.print-doc .pf-value,
+.print-doc .pf-placeholder {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.print-doc .pf-placeholder {
+  color: #8b95a5;
+}
+
+.print-doc .pf-input-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--text);
+}
+
+.print-doc .pf-input-icon-muted {
+  color: var(--text-muted);
+}
+
+/* Date / Employee Signature boxes: same layout as the form, compact spacing */
+.print-doc .sign-row {
+  grid-template-columns: 1fr 2fr;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.print-doc .sign-label {
+  font-size: 12px;
+}
+
+.print-doc .sign-box {
+  height: 40px;
+}
+
 @media print {
   body {
     background: #fff;
@@ -1287,55 +1632,17 @@ textarea {
 
   .app-shell,
   .modal-backdrop,
+  .pdf-capture-host,
   .toast {
     display: none !important;
   }
 
   #print-view {
+    position: static;
+    visibility: visible;
     display: block !important;
-    color: #000;
-    background: #fff;
-    font: 12px/1.4 Arial, sans-serif;
-  }
-
-  #print-view h1 {
-    font-size: 18px;
-    margin: 0 0 12px;
-  }
-
-  #print-view h2 {
-    font-size: 13px;
-    margin: 14px 0 6px;
-    page-break-after: avoid;
-  }
-
-  #print-view p {
-    margin: 0 0 8px;
-  }
-
-  #print-view table {
-    width: 100%;
-    border-collapse: collapse;
-    margin-bottom: 8px;
-  }
-
-  #print-view tr {
-    page-break-inside: avoid;
-  }
-
-  #print-view td {
-    border: 1px solid #666;
-    padding: 5px 8px;
-    vertical-align: top;
-  }
-
-  #print-view td:first-child {
-    width: 38%;
-    font-weight: 600;
-  }
-
-  #print-view .sig-table td {
-    height: 40px;
+    /* 940px form width scaled to the A4 printable width (194mm ≈ 733px) */
+    zoom: 0.78;
   }
 }
 
@@ -1366,7 +1673,7 @@ textarea {
     display: none;
   }
 
-  .schema-toggle {
+  .sign-row {
     grid-template-columns: 1fr;
   }
 

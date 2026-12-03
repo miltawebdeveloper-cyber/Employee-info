@@ -3,6 +3,8 @@ import {
   Search,
   UserPlus,
   Printer,
+  FileDown,
+  Loader2,
   Pencil,
   Trash2,
   FileSpreadsheet,
@@ -12,26 +14,86 @@ import {
   Users,
   ShieldCheck,
   Building2,
+  AlertTriangle,
 } from 'lucide-react';
+import { recordIssues, storedFields } from '../data/validation';
+
+// Values that belong to one employee only; normalised so spacing / case differences still match
+const UNIQUE_KEYS = [
+  { key: 'pan', label: 'PAN', normalize: (v) => v.replace(/\s/g, '').toUpperCase() },
+  { key: 'aadhaar', label: 'Aadhaar', normalize: (v) => v.replace(/\D/g, '') },
+  { key: 'email', label: 'email', normalize: (v) => v.trim().toLowerCase() },
+];
+
+/** Per record id: missing / invalid field labels, and other records sharing its PAN, Aadhaar or email. */
+function buildRecordFlags(records, fields) {
+  const groups = new Map(); // e.g. "pan:ABCDE1234F" -> [records]
+  const keyOf = (rec, u) => {
+    const value = u.normalize(String(rec[u.key] ?? ''));
+    return value ? `${u.key}:${value}` : null;
+  };
+  for (const rec of records) {
+    for (const u of UNIQUE_KEYS) {
+      const id = keyOf(rec, u);
+      if (id) groups.set(id, [...(groups.get(id) || []), rec]);
+    }
+  }
+
+  const flags = new Map();
+  for (const rec of records) {
+    const duplicates = [];
+    for (const u of UNIQUE_KEYS) {
+      const id = keyOf(rec, u);
+      const others = id ? groups.get(id).filter((r) => r !== rec) : [];
+      if (others.length) {
+        duplicates.push(`Same ${u.label} as ${others.map((r) => r.name || '(Unnamed)').join(', ')}`);
+      }
+    }
+    const { missing, invalid } = recordIssues(rec, fields);
+    flags.set(rec._id, {
+      missing,
+      invalid,
+      duplicates,
+      incomplete: missing.length > 0 || invalid.length > 0,
+    });
+  }
+  return flags;
+}
 
 export default function EmployeeDirectory({
   records,
   isConnected,
-  includeExtended,
   syncing,
   onAdd,
   onEdit,
   onDelete,
   onPrint,
+  onDownload,
+  downloadingId,
   onImportClick,
   onOpenSheetSetup,
 }) {
   const [query, setQuery] = useState('');
+  const [flagFilter, setFlagFilter] = useState(null); // null | 'incomplete' | 'duplicate'
+
+  const checkedFields = useMemo(() => storedFields(), []);
+  const flags = useMemo(() => buildRecordFlags(records, checkedFields), [records, checkedFields]);
+  const isIncomplete = (r) => flags.get(r._id)?.incomplete;
+  const isDuplicate = (r) => flags.get(r._id)?.duplicates.length > 0;
+  const incompleteCount = records.filter(isIncomplete).length;
+  const duplicateCount = records.filter(isDuplicate).length;
+  // A filter whose records have all been fixed switches itself off
+  const activeFilter =
+    (flagFilter === 'incomplete' && incompleteCount) || (flagFilter === 'duplicate' && duplicateCount)
+      ? flagFilter
+      : null;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return [...records]
       .filter((r) => {
+        if (activeFilter === 'incomplete' && !flags.get(r._id)?.incomplete) return false;
+        if (activeFilter === 'duplicate' && !flags.get(r._id)?.duplicates.length) return false;
         if (!q) return true;
         return [
           r.name,
@@ -51,7 +113,7 @@ export default function EmployeeDirectory({
           .includes(q);
       })
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  }, [records, query]);
+  }, [records, query, activeFilter, flags]);
 
   const stats = useMemo(() => {
     const total = records.length;
@@ -93,7 +155,7 @@ export default function EmployeeDirectory({
           <div>
             <div className="stat-label">Sheet Column Schema</div>
             <div className="stat-value-sm">
-              {includeExtended ? '68 Columns (Excel + Bank & HR)' : '58 Exact Excel Columns'}
+              68 Columns (58 Excel + Bank &amp; HR)
             </div>
           </div>
         </div>
@@ -121,6 +183,34 @@ export default function EmployeeDirectory({
               </button>
             )}
           </div>
+          {(incompleteCount > 0 || duplicateCount > 0) && (
+            <div className="flag-filters" role="group" aria-label="Show only">
+              {incompleteCount > 0 && (
+                <button
+                  type="button"
+                  className={`flag-chip ${activeFilter === 'incomplete' ? 'active' : ''}`}
+                  aria-pressed={activeFilter === 'incomplete'}
+                  onClick={() => setFlagFilter((f) => (f === 'incomplete' ? null : 'incomplete'))}
+                  title="Show only records with missing or invalid mandatory details"
+                >
+                  <AlertTriangle size={13} />
+                  Incomplete ({incompleteCount})
+                </button>
+              )}
+              {duplicateCount > 0 && (
+                <button
+                  type="button"
+                  className={`flag-chip ${activeFilter === 'duplicate' ? 'active' : ''}`}
+                  aria-pressed={activeFilter === 'duplicate'}
+                  onClick={() => setFlagFilter((f) => (f === 'duplicate' ? null : 'duplicate'))}
+                  title="Show only records that share a PAN, Aadhaar or email with another record"
+                >
+                  <Users size={13} />
+                  Possible duplicates ({duplicateCount})
+                </button>
+              )}
+            </div>
+          )}
           <div className="toolbar-meta">
             Showing {filtered.length} of {records.length} record{records.length === 1 ? '' : 's'}
           </div>
@@ -155,7 +245,9 @@ export default function EmployeeDirectory({
           </div>
         ) : filtered.length === 0 ? (
           <div className="empty-state compact">
-            <p>No employees match &ldquo;{query}&rdquo;.</p>
+            <p>
+              {query ? <>No employees match &ldquo;{query}&rdquo;.</> : 'No employees match this filter.'}
+            </p>
           </div>
         ) : (
           <div className="table-wrap">
@@ -181,6 +273,13 @@ export default function EmployeeDirectory({
                   ]
                     .filter(Boolean)
                     .join(' · ');
+                  const flag = flags.get(rec._id);
+                  const issueText = [
+                    flag?.missing.length ? `Missing: ${flag.missing.join(', ')}` : '',
+                    flag?.invalid.length ? `Invalid: ${flag.invalid.join(', ')}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n');
 
                   return (
                     <tr key={rec._id}>
@@ -194,6 +293,22 @@ export default function EmployeeDirectory({
                             <div className="emp-sub">
                               {rec.hrId ? `ID: ${rec.hrId}` : rec.dob ? `DOB: ${rec.dob}` : 'Record'}
                             </div>
+                            {(flag?.incomplete || flag?.duplicates.length > 0) && (
+                              <div className="emp-flags">
+                                {flag.incomplete && (
+                                  <span className="pill pill-amber" title={issueText}>
+                                    <AlertTriangle size={12} />
+                                    Incomplete
+                                  </span>
+                                )}
+                                {flag.duplicates.length > 0 && (
+                                  <span className="pill pill-amber" title={flag.duplicates.join('\n')}>
+                                    <Users size={12} />
+                                    Possible duplicate
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -233,18 +348,32 @@ export default function EmployeeDirectory({
                             className="icon-btn"
                             onClick={() => onPrint(rec)}
                             title="Print employee form"
+                            aria-label="Print employee form"
                           >
                             <Printer size={15} />
-                            <span>Print</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            disabled={Boolean(downloadingId)}
+                            onClick={() => onDownload(rec)}
+                            title="Download as PDF"
+                            aria-label="Download as PDF"
+                          >
+                            {downloadingId === rec._id ? (
+                              <Loader2 size={15} className="spin" />
+                            ) : (
+                              <FileDown size={15} />
+                            )}
                           </button>
                           <button
                             type="button"
                             className="icon-btn"
                             onClick={() => onEdit(rec)}
                             title="Edit employee"
+                            aria-label="Edit employee"
                           >
                             <Pencil size={15} />
-                            <span>Edit</span>
                           </button>
                           <button
                             type="button"
@@ -252,6 +381,7 @@ export default function EmployeeDirectory({
                             disabled={syncing}
                             onClick={() => onDelete(rec)}
                             title="Delete employee"
+                            aria-label="Delete employee"
                           >
                             <Trash2 size={15} />
                           </button>

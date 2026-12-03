@@ -13,11 +13,11 @@ import {
   FORM_SECTIONS,
   createEmptyEmployee,
 } from '../data/employeeSchema';
+import { validateFields } from '../data/validation';
 
 export default function EmployeeForm({
   mode = 'employee', // 'employee' | 'hr'
   initialRecord = null,
-  includeExtended = false,
   saving = false,
   onCancel,
   onSave,
@@ -33,12 +33,45 @@ export default function EmployeeForm({
     [isEmployeeMode]
   );
 
+  // Every field on this form with its section, so errors can be scrolled to and flagged
+  const visibleFields = useMemo(
+    () =>
+      visibleSections.flatMap((sec) =>
+        (sec.fields || sec.groups.flatMap((g) => g.fields)).map((field) => ({
+          field,
+          sectionId: sec.id,
+        }))
+      ),
+    [visibleSections]
+  );
+
   const [formData, setFormData] = useState(() => ({
     ...createEmptyEmployee(),
     ...(initialRecord || {}),
   }));
   const [activeSection, setActiveSection] = useState(visibleSections[0].id);
-  const [error, setError] = useState('');
+  // All errors appear after the first submit attempt, then update as fields are filled in
+  const [showErrors, setShowErrors] = useState(false);
+  // Before that, a badly formatted value is flagged as soon as its field is left
+  const [touched, setTouched] = useState({});
+
+  const fieldList = useMemo(() => visibleFields.map((f) => f.field), [visibleFields]);
+  const fieldErrors = useMemo(() => {
+    const all = validateFields(formData, fieldList);
+    if (showErrors) return all;
+    return Object.fromEntries(
+      Object.entries(all).filter(
+        ([key]) => touched[key] && String(formData[key] ?? '').trim() !== ''
+      )
+    );
+  }, [showErrors, touched, formData, fieldList]);
+  const errorCount = Object.keys(fieldErrors).length;
+  const error =
+    showErrors && errorCount
+      ? `Please complete or correct the ${errorCount} highlighted field${errorCount === 1 ? '' : 's'}.`
+      : '';
+  const sectionHasError = (sectionId) =>
+    visibleFields.some((f) => f.sectionId === sectionId && fieldErrors[f.field.key]);
 
   const sectionProgress = useMemo(() => {
     let completed = 0;
@@ -58,9 +91,6 @@ export default function EmployeeForm({
 
   const handleChange = (key, value) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
-    if (key === 'name' && error) {
-      setError('');
-    }
   };
 
   const copyPresentToPermanent = () => {
@@ -70,23 +100,33 @@ export default function EmployeeForm({
   const handleReset = () => {
     if (window.confirm('Clear all entered fields on this form?')) {
       setFormData(createEmptyEmployee());
-      setError('');
+      setShowErrors(false);
+      setTouched({});
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
   const handleSubmit = (andPrint = false) => {
-    if (!formData.name || !formData.name.trim()) {
-      setError('Full Name is required before submitting.');
-      setActiveSection('personal');
-      const el = document.getElementById('section-personal');
-      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const errors = validateFields(formData, fieldList);
+    const firstInvalid = visibleFields.find(({ field }) => errors[field.key]);
+    if (firstInvalid) {
+      setShowErrors(true);
+      setActiveSection(firstInvalid.sectionId);
+      const el = document.getElementById(`field-${firstInvalid.field.key}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus({ preventScroll: true });
       return;
     }
 
     const cleaned = {};
     for (const [k, v] of Object.entries(formData)) {
       cleaned[k] = typeof v === 'string' ? v.trim() : v;
+    }
+    // PAN and IFSC are shown in capitals while typing; save them that way too
+    for (const field of fieldList) {
+      if (field.uppercase && typeof cleaned[field.key] === 'string') {
+        cleaned[field.key] = cleaned[field.key].toUpperCase();
+      }
     }
 
     onSave(cleaned, andPrint);
@@ -101,11 +141,21 @@ export default function EmployeeForm({
   const renderField = (field) => {
     const val = formData[field.key] ?? '';
     const isTextarea = field.type === 'textarea';
+    const fieldError = fieldErrors[field.key];
+    const errorId = `field-${field.key}-error`;
+    // Shared by input, select and textarea
+    const a11y = {
+      id: `field-${field.key}`,
+      required: field.required,
+      'aria-invalid': fieldError ? true : undefined,
+      'aria-describedby': fieldError ? errorId : undefined,
+      onBlur: () => setTouched((prev) => (prev[field.key] ? prev : { ...prev, [field.key]: true })),
+    };
 
     return (
       <div
         key={field.key}
-        className={`form-field ${isTextarea ? 'form-field-full' : ''}`}
+        className={`form-field ${isTextarea ? 'form-field-full' : ''} ${fieldError ? 'has-error' : ''}`}
       >
         <label htmlFor={`field-${field.key}`}>
           {field.label}
@@ -114,7 +164,7 @@ export default function EmployeeForm({
 
         {field.type === 'select' ? (
           <select
-            id={`field-${field.key}`}
+            {...a11y}
             value={val}
             onChange={(e) => handleChange(field.key, e.target.value)}
           >
@@ -127,7 +177,7 @@ export default function EmployeeForm({
           </select>
         ) : isTextarea ? (
           <textarea
-            id={`field-${field.key}`}
+            {...a11y}
             rows={3}
             value={val}
             placeholder={field.placeholder || ''}
@@ -135,13 +185,21 @@ export default function EmployeeForm({
           />
         ) : (
           <input
-            id={`field-${field.key}`}
+            {...a11y}
             type={field.type || 'text'}
+            className={field.uppercase ? 'input-uppercase' : undefined}
+            inputMode={field.inputMode}
             min={field.min}
             value={val}
             placeholder={field.placeholder || ''}
             onChange={(e) => handleChange(field.key, e.target.value)}
           />
+        )}
+
+        {fieldError && (
+          <span id={errorId} className="field-error">
+            {fieldError}
+          </span>
         )}
       </div>
     );
@@ -166,7 +224,7 @@ export default function EmployeeForm({
           </h2>
           <p className="form-page-sub">
             {isEmployeeMode
-              ? 'Please fill in your personal, educational, and employment details accurately. Only Full Name is mandatory.'
+              ? 'Please fill in your personal, educational, and employment details accurately. Fields marked * are mandatory.'
               : 'HR view includes internal "For HR Use Only" fields. All fields map directly to your Google Sheet & Excel columns.'}
           </p>
         </div>
@@ -196,7 +254,9 @@ export default function EmployeeForm({
                 <button
                   key={sec.id}
                   type="button"
-                  className={`section-nav-item ${activeSection === sec.id ? 'active' : ''}`}
+                  className={`section-nav-item ${activeSection === sec.id ? 'active' : ''} ${
+                    sectionHasError(sec.id) ? 'has-error' : ''
+                  }`}
                   onClick={() => scrollToSection(sec.id)}
                 >
                   <span className="nav-step">{idx + 1}</span>
@@ -209,6 +269,7 @@ export default function EmployeeForm({
 
         <form
           className="form-main"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             handleSubmit(false);
@@ -229,12 +290,7 @@ export default function EmployeeForm({
             >
               <div className="section-header">
                 <div>
-                  <h3>
-                    {section.title}
-                    {!isEmployeeMode && section.extended && !includeExtended && (
-                      <span className="badge-muted">Local / Print only</span>
-                    )}
-                  </h3>
+                  <h3>{section.title}</h3>
                   <p>{section.subtitle}</p>
                 </div>
 
@@ -256,6 +312,23 @@ export default function EmployeeForm({
 
               {section.fields && (
                 <div className="fields-grid">{section.fields.map(renderField)}</div>
+              )}
+
+              {/* HR view: blank spaces matching the printed form, signed by hand on paper */}
+              {section.id === 'declaration' && !isEmployeeMode && (
+                <div className="sign-row" title="Signed by hand on the printed form">
+                  <div className="form-field">
+                    <span className="sign-label">Date &amp; Place</span>
+                    <div className="sign-box" />
+                  </div>
+                  <div className="form-field">
+                    <span className="sign-label">Employee Signature</span>
+                    <div className="sign-box" />
+                    {formData.name?.trim() && (
+                      <div className="sign-name">{formData.name.trim()}</div>
+                    )}
+                  </div>
+                </div>
               )}
 
               {section.groups && (
@@ -301,19 +374,17 @@ export default function EmployeeForm({
                 </button>
               )}
 
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => handleSubmit(true)}
-                disabled={saving}
-              >
-                <Printer size={16} />
-                {saving
-                  ? 'Saving…'
-                  : isEmployeeMode
-                    ? 'Submit & Print Copy'
-                    : 'Save & Print'}
-              </button>
+              {!isEmployeeMode && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => handleSubmit(true)}
+                  disabled={saving}
+                >
+                  <Printer size={16} />
+                  {saving ? 'Saving…' : 'Save & Print'}
+                </button>
+              )}
 
               <button type="submit" className="btn btn-primary" disabled={saving}>
                 {isEmployeeMode ? <Send size={16} /> : <Save size={16} />}

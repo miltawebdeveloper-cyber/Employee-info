@@ -14,14 +14,15 @@ import {
 } from 'lucide-react';
 import appsScriptCode from '../../google-apps-script/Code.gs?raw';
 
+import { getLocalHrPasscode, setLocalHrPasscode } from './HrAuthModal';
+
 const GOOGLE_SHEET_URL = import.meta.env.VITE_GOOGLE_SHEET_URL || '';
-import { getHrPasscode, setHrPasscode } from './HrAuthModal';
 
 export default function GoogleSheetsModal({
   isOpen,
   scriptUrl,
-  includeExtended,
   localCount,
+  hasHrPasscode,
   onClose,
   onSaveConfig,
   onTestAndSync,
@@ -29,8 +30,9 @@ export default function GoogleSheetsModal({
   onPushLocalToSheet,
 }) {
   const [urlInput, setUrlInput] = useState(scriptUrl);
-  const [extendedInput, setExtendedInput] = useState(includeExtended);
-  const [hrCodeInput, setHrCodeInput] = useState(() => getHrPasscode());
+  const [hrCodeInput, setHrCodeInput] = useState(() => getLocalHrPasscode());
+  // HR passcode from the Apps Script, asked for here until the app has a verified one
+  const [sheetPasscode, setSheetPasscode] = useState('');
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showCode, setShowCode] = useState(false);
@@ -56,7 +58,7 @@ export default function GoogleSheetsModal({
       setStatusMsg({ type: 'error', text: 'HR passcode cannot be empty.' });
       return;
     }
-    setHrPasscode(hrCodeInput);
+    setLocalHrPasscode(hrCodeInput);
     setStatusMsg({ type: 'success', text: 'HR passcode updated for this browser.' });
   };
 
@@ -76,11 +78,18 @@ export default function GoogleSheetsModal({
       setStatusMsg({ type: 'error', text: 'Please paste your Google Apps Script Web App URL first.' });
       return;
     }
+    if (!hasHrPasscode && !sheetPasscode) {
+      setStatusMsg({
+        type: 'error',
+        text: 'Enter the HR passcode you set as HR_PASSCODE in the Apps Script Script properties.',
+      });
+      return;
+    }
     setBusy(true);
     setStatusMsg(null);
     try {
-      onSaveConfig(cleanUrl, extendedInput);
-      const res = await fn(cleanUrl, extendedInput);
+      onSaveConfig(cleanUrl);
+      const res = await fn(cleanUrl, hasHrPasscode ? undefined : sheetPasscode);
       setStatusMsg({ type: 'success', text: successText(res) });
     } catch (err) {
       setStatusMsg({ type: 'error', text: err.message || 'Action failed.' });
@@ -91,7 +100,7 @@ export default function GoogleSheetsModal({
 
   const handleDisconnect = () => {
     setUrlInput('');
-    onSaveConfig('', extendedInput);
+    onSaveConfig('');
     setStatusMsg({ type: 'success', text: 'Disconnected Google Sheet. App will use local browser storage.' });
   };
 
@@ -116,7 +125,7 @@ export default function GoogleSheetsModal({
         <div className="modal-body">
           <div className="setup-steps">
             <div className="setup-steps-header">
-              <span>Quick 4-Step Setup (No backend server required)</span>
+              <span>Quick 5-Step Setup (No backend server required)</span>
               <div className="setup-code-btns">
                 {GOOGLE_SHEET_URL && (
                   <a
@@ -142,7 +151,15 @@ export default function GoogleSheetsModal({
             <ol>
               <li>Open your Google Sheet, click <strong>Extensions → Apps Script</strong>.</li>
               <li>Click <strong>Copy Apps Script</strong> above and paste it into <code>Code.gs</code> (replacing existing code), then save.</li>
-              <li>Click <strong>Deploy → New deployment → Web app</strong>. Set <em>Execute as: Me</em> and <em>Who has access: Anyone</em>.</li>
+              <li>
+                Open <strong>Project Settings (gear) → Script properties</strong> and add <code>HR_PASSCODE</code> with
+                your HR passcode. Only the Apps Script knows it; it is never stored in this website.
+              </li>
+              <li>
+                Click <strong>Deploy → New deployment → Web app</strong>. Set <em>Execute as: Me</em> and{' '}
+                <em>Who has access: Anyone</em>. To update an existing script, use{' '}
+                <strong>Manage deployments → Edit → New version</strong> instead so the URL stays the same.
+              </li>
               <li>Authorize the script and paste the generated <code>/exec</code> Web App URL below.</li>
             </ol>
 
@@ -164,31 +181,28 @@ export default function GoogleSheetsModal({
             />
           </div>
 
-          <div className="schema-toggle">
-            <label className="radio-card">
+          {!hasHrPasscode && (
+            <div className="form-field">
+              <label htmlFor="gs-passcode-input">HR passcode (HR_PASSCODE from Apps Script)</label>
               <input
-                type="radio"
-                name="colSchema"
-                checked={!extendedInput}
-                onChange={() => setExtendedInput(false)}
+                id="gs-passcode-input"
+                type="password"
+                autoComplete="current-password"
+                value={sheetPasscode}
+                onChange={(e) => setSheetPasscode(e.target.value)}
+                placeholder="Needed to read and manage the sheet"
               />
-              <div>
-                <strong>Exact 58 Excel Columns (Recommended)</strong>
-                <span>Matches your attached CSV columns from Name to Declaration &amp; Consent.</span>
-              </div>
-            </label>
-            <label className="radio-card">
-              <input
-                type="radio"
-                name="colSchema"
-                checked={extendedInput}
-                onChange={() => setExtendedInput(true)}
-              />
-              <div>
-                <strong>Extended 68 Columns (+ Bank &amp; HR Use Only)</strong>
-                <span>Appends Bank Name, Account/IFSC, Employee ID, Title, Department, Status &amp; Manager.</span>
-              </div>
-            </label>
+            </div>
+          )}
+
+          <div className="hint-note">
+            <FileSpreadsheet size={15} />
+            <span>
+              The sheet keeps <strong>68 columns</strong>: your 58 Excel columns (Name to Declaration &amp;
+              Consent), then 10 Bank &amp; HR columns (Account Holder, Bank, Account No, IFSC, Employee ID, Job
+              Title, Department, Start Date, Status, Reporting To). A 58-column sheet gets the extra headers added
+              on the first save.
+            </span>
           </div>
 
           {statusMsg && (
@@ -259,21 +273,33 @@ export default function GoogleSheetsModal({
               </button>
             </div>
 
-            <div className="hr-setting-row">
-              <div className="hr-passcode-field">
-                <label htmlFor="hr-passcode-setting">HR Portal Passcode</label>
-                <input
-                  id="hr-passcode-setting"
-                  type="text"
-                  value={hrCodeInput}
-                  onChange={(e) => setHrCodeInput(e.target.value)}
-                />
+            {scriptUrl ? (
+              <div className="hr-setting-row">
+                <div>
+                  <strong>HR Portal Passcode</strong>
+                  <span>
+                    Change it in Apps Script → Project Settings → Script properties → <code>HR_PASSCODE</code>.
+                    HR then unlocks with the new passcode.
+                  </span>
+                </div>
               </div>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={handleSavePasscode}>
-                <KeyRound size={14} />
-                Update Passcode
-              </button>
-            </div>
+            ) : (
+              <div className="hr-setting-row">
+                <div className="hr-passcode-field">
+                  <label htmlFor="hr-passcode-setting">HR Portal Passcode (this browser only)</label>
+                  <input
+                    id="hr-passcode-setting"
+                    type="password"
+                    value={hrCodeInput}
+                    onChange={(e) => setHrCodeInput(e.target.value)}
+                  />
+                </div>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleSavePasscode}>
+                  <KeyRound size={14} />
+                  Update Passcode
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

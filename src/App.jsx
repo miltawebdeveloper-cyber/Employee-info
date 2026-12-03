@@ -19,23 +19,39 @@ import EmployeeDirectory from './components/EmployeeDirectory';
 import EmployeeForm from './components/EmployeeForm';
 import EmployeeSuccess from './components/EmployeeSuccess';
 import GoogleSheetsModal from './components/GoogleSheetsModal';
-import HrAuthModal from './components/HrAuthModal';
+import HrAuthModal, { getLocalHrPasscode } from './components/HrAuthModal';
 import PrintView from './components/PrintView';
 import { exportToCsv, exportToExcel, parseSpreadsheetFile } from './services/excelService';
+import { downloadEmployeePdf } from './services/pdfService';
+import { storedFields, validateFields } from './data/validation';
 import {
   createSheetEmployee,
   deleteSheetEmployee,
   fetchSheetEmployees,
-  getSavedIncludeExtended,
   getSavedScriptUrl,
   importBatchToSheet,
   initSheetHeaders,
   loadLocalRecords,
-  saveIncludeExtended,
   saveLocalRecords,
   saveScriptUrl,
   updateSheetEmployee,
 } from './services/googleSheets';
+
+/**
+ * Employee rows that came from Google Sheets (they have a _sheetRow) are never kept in
+ * localStorage, so the sheet's personal data doesn't linger in the browser. Loading also
+ * clears copies cached by earlier versions of the app.
+ */
+function loadBrowserOnlyRecords() {
+  const all = loadLocalRecords();
+  const browserOnly = all.filter((r) => !r._sheetRow);
+  if (browserOnly.length !== all.length) saveLocalRecords(browserOnly);
+  return browserOnly;
+}
+
+function persistBrowserOnlyRecords(list) {
+  saveLocalRecords(list.filter((r) => !r._sheetRow));
+}
 
 export default function App() {
   const isStrictEmployeeLink =
@@ -51,14 +67,20 @@ export default function App() {
   const [submittedToSheet, setSubmittedToSheet] = useState(false);
   const [employeeFormKey, setEmployeeFormKey] = useState(0);
 
-  // HR portal state (only populated/displayed in HR mode)
-  const [records, setRecords] = useState(() => loadLocalRecords());
+  // HR portal state (only populated/displayed in HR mode).
+  // Rows from Google Sheets are kept in memory only; localStorage holds just the records
+  // that exist solely in this browser (no sheet connected, or not yet pushed to it).
+  const [records, setRecords] = useState(() => loadBrowserOnlyRecords());
+  // HR passcode verified by the Apps Script, kept in memory while the HR Portal is unlocked
+  const [hrPasscode, setHrPasscode] = useState('');
   const [hrView, setHrView] = useState('list'); // 'list' | 'form'
   const [editingRecord, setEditingRecord] = useState(null);
 
   const [scriptUrl, setScriptUrl] = useState(() => getSavedScriptUrl());
-  const [includeExtended, setIncludeExtended] = useState(() => getSavedIncludeExtended());
+  // The sheet always keeps all 68 columns (58 Excel columns + Bank & HR), so nothing typed is dropped
+  const includeExtended = true;
   const [printRecord, setPrintRecord] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
   const [sheetModalOpen, setSheetModalOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [copiedEmpLink, setCopiedEmpLink] = useState(false);
@@ -75,7 +97,8 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 4000);
+    // Warnings carry more to read, so they stay up longer
+    const timer = setTimeout(() => setToast(null), toast.type === 'warning' ? 9000 : 4000);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -89,28 +112,38 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  // A rejected passcode (e.g. HR_PASSCODE was changed) is forgotten so HR re-enters it
+  const sheetErrorMessage = useCallback((err, fallback) => {
+    if (err?.code === 'UNAUTHORIZED') {
+      setHrPasscode('');
+      return 'The HR passcode was rejected (it may have been changed). Lock the HR Portal and unlock it again.';
+    }
+    return err?.message || fallback;
+  }, []);
+
   const syncFromSheet = useCallback(
-    async (url = scriptUrl, ext = includeExtended, silent = false) => {
+    async (url = scriptUrl, ext = includeExtended, silent = false, passcode = hrPasscode) => {
       if (!url) return null;
       setSyncing(true);
       try {
-        const res = await fetchSheetEmployees(url, ext);
+        const res = await fetchSheetEmployees(url, ext, passcode);
         setRecords(res.records);
-        saveLocalRecords(res.records);
+        persistBrowserOnlyRecords(res.records);
         if (!silent) {
           showToast(`Synced ${res.records.length} record(s) from Google Sheets.`);
         }
         return res;
       } catch (err) {
+        const message = sheetErrorMessage(err, 'Failed to sync with Google Sheets.');
         if (!silent) {
-          showToast(err.message || 'Failed to sync with Google Sheets.', 'error');
+          showToast(message, 'error');
         }
         throw err;
       } finally {
         setSyncing(false);
       }
     },
-    [scriptUrl, includeExtended, showToast]
+    [scriptUrl, includeExtended, hrPasscode, showToast, sheetErrorMessage]
   );
 
   const handleOpenHrPortal = () => {
@@ -124,20 +157,26 @@ export default function App() {
     }
   };
 
-  const handleHrUnlocked = () => {
+  // Throws with a message for the login box when the passcode is wrong
+  const handleHrUnlock = async (passcode) => {
+    if (scriptUrl) {
+      // The Apps Script checks the passcode; loading the records is the check
+      await syncFromSheet(scriptUrl, includeExtended, true, passcode);
+      setHrPasscode(passcode);
+    } else if (passcode !== getLocalHrPasscode()) {
+      throw new Error('Incorrect HR passcode. Please try again.');
+    }
     setHrAuthOpen(false);
     setHrUnlocked(true);
     setPortalMode('hr');
     setHrView('list');
-    if (scriptUrl) {
-      syncFromSheet(scriptUrl, includeExtended, true).catch(() => {
-        showToast('Could not reach Google Sheets; showing cached records.', 'error');
-      });
-    }
   };
 
   const handleLockHrPortal = () => {
     setHrUnlocked(false);
+    setHrPasscode('');
+    // Drop employee data loaded from the sheet; keep only this browser's own records
+    setRecords(loadBrowserOnlyRecords());
     setPortalMode('employee');
     setHrView('list');
     setEditingRecord(null);
@@ -155,34 +194,74 @@ export default function App() {
     }
   };
 
-  const handleSaveConfig = (newUrl, newExtended) => {
+  const handleSaveConfig = (newUrl) => {
     setScriptUrl(newUrl);
-    setIncludeExtended(newExtended);
     saveScriptUrl(newUrl);
-    saveIncludeExtended(newExtended);
   };
 
-  const handleTestAndSync = async (url, ext) => {
-    return syncFromSheet(url, ext, true);
+  // Google Sheet settings actions. `passcode` is given when the settings window asked for it
+  // (no verified passcode yet); once the Apps Script accepts it, it is kept for the session.
+  const handleTestAndSync = async (url, passcode = hrPasscode) => {
+    const res = await syncFromSheet(url, includeExtended, true, passcode);
+    setHrPasscode(passcode);
+    return res;
   };
 
-  const handleInitHeaders = async (url, ext) => {
-    return initSheetHeaders(url, ext);
+  const handleInitHeaders = async (url, passcode = hrPasscode) => {
+    try {
+      const res = await initSheetHeaders(url, includeExtended, passcode);
+      setHrPasscode(passcode);
+      return res;
+    } catch (err) {
+      throw new Error(sheetErrorMessage(err, 'Could not set up the sheet headers.'));
+    }
   };
 
-  const handlePushLocalToSheet = async (url, ext) => {
+  const handlePushLocalToSheet = async (url, passcode = hrPasscode) => {
     const localOnly = records.filter((r) => !r._sheetRow);
     const toPush = localOnly.length ? localOnly : records;
-    const res = await importBatchToSheet(url, toPush, ext);
-    await syncFromSheet(url, ext, true);
-    return res;
+    try {
+      const res = await importBatchToSheet(url, toPush, includeExtended, passcode);
+      setHrPasscode(passcode);
+      await syncFromSheet(url, includeExtended, true, passcode);
+      return res;
+    } catch (err) {
+      throw new Error(sheetErrorMessage(err, 'Could not upload local records.'));
+    }
   };
 
   const handlePrint = (record) => {
     setPrintRecord(record);
-    setTimeout(() => {
+    setTimeout(async () => {
+      // Make sure the logo has loaded before the print dialog takes its snapshot
+      const images = document.querySelectorAll('#print-view img');
+      await Promise.all([...images].map((img) => img.decode().catch(() => {})));
+
+      // Browsers suggest the page title as the PDF file name
+      const previousTitle = document.title;
+      document.title = record?.name
+        ? `Employee Information Form - ${record.name}`
+        : 'Employee Information Form';
+      window.addEventListener(
+        'afterprint',
+        () => {
+          document.title = previousTitle;
+        },
+        { once: true }
+      );
       window.print();
     }, 120);
+  };
+
+  const handleDownloadPdf = async (record) => {
+    setDownloadingId(record._id);
+    try {
+      await downloadEmployeePdf(record);
+    } catch (err) {
+      showToast(err.message || 'Could not create the PDF.', 'error');
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   // Employee self-service submission (never reads/exposes other employee rows)
@@ -203,7 +282,7 @@ export default function App() {
       } else {
         setRecords((prev) => {
           const next = [...prev, newRecord];
-          saveLocalRecords(next);
+          persistBrowserOnlyRecords(next);
           return next;
         });
       }
@@ -242,7 +321,7 @@ export default function App() {
 
       if (scriptUrl) {
         if (isEditing && savedRecord._sheetRow) {
-          await updateSheetEmployee(scriptUrl, savedRecord, includeExtended);
+          await updateSheetEmployee(scriptUrl, savedRecord, includeExtended, hrPasscode);
         } else {
           const res = await createSheetEmployee(scriptUrl, savedRecord, includeExtended);
           savedRecord._sheetRow = res.sheetRow;
@@ -261,7 +340,7 @@ export default function App() {
             idx > -1
               ? prev.map((r, i) => (i === idx ? savedRecord : r))
               : [...prev, savedRecord];
-          saveLocalRecords(next);
+          persistBrowserOnlyRecords(next);
           return next;
         });
         showToast(isEditing ? 'Employee updated locally.' : 'Employee saved locally.');
@@ -274,7 +353,7 @@ export default function App() {
         handlePrint(savedRecord);
       }
     } catch (err) {
-      showToast(err.message || 'Could not save employee record.', 'error');
+      showToast(sheetErrorMessage(err, 'Could not save employee record.'), 'error');
     } finally {
       setSaving(false);
     }
@@ -287,19 +366,19 @@ export default function App() {
     setSyncing(true);
     try {
       if (scriptUrl && record._sheetRow) {
-        await deleteSheetEmployee(scriptUrl, record._sheetRow);
+        await deleteSheetEmployee(scriptUrl, record._sheetRow, hrPasscode);
         await syncFromSheet(scriptUrl, includeExtended, true);
         showToast(`${label} deleted from Google Sheet.`);
       } else {
         setRecords((prev) => {
           const next = prev.filter((r) => r._id !== record._id);
-          saveLocalRecords(next);
+          persistBrowserOnlyRecords(next);
           return next;
         });
         showToast(`${label} deleted.`);
       }
     } catch (err) {
-      showToast(err.message || 'Failed to delete employee.', 'error');
+      showToast(sheetErrorMessage(err, 'Failed to delete employee.'), 'error');
     } finally {
       setSyncing(false);
     }
@@ -318,20 +397,29 @@ export default function App() {
         return;
       }
 
+      // Imports aren't blocked by missing details, but HR is told how many need completing
+      const checkedFields = storedFields();
+      const incomplete = imported.filter(
+        (r) => Object.keys(validateFields(r, checkedFields)).length > 0
+      ).length;
+      const incompleteNote = incomplete
+        ? ` ${incomplete} ${incomplete === 1 ? 'has' : 'have'} missing or invalid details. Use the "Incomplete" filter to find and edit them.`
+        : '';
+
       if (scriptUrl) {
-        await importBatchToSheet(scriptUrl, imported, includeExtended);
+        await importBatchToSheet(scriptUrl, imported, includeExtended, hrPasscode);
         await syncFromSheet(scriptUrl, includeExtended, true);
-        showToast(`Imported ${imported.length} employee(s) into Google Sheets.`);
+        showToast(`Imported ${imported.length} employee(s) into Google Sheets.${incompleteNote}`, incomplete ? 'warning' : 'success');
       } else {
         setRecords((prev) => {
           const next = [...prev, ...imported];
-          saveLocalRecords(next);
+          persistBrowserOnlyRecords(next);
           return next;
         });
-        showToast(`Imported ${imported.length} employee(s) locally.`);
+        showToast(`Imported ${imported.length} employee(s) locally.${incompleteNote}`, incomplete ? 'warning' : 'success');
       }
     } catch (err) {
-      showToast(err.message || 'Could not read that spreadsheet file.', 'error');
+      showToast(sheetErrorMessage(err, 'Could not read that spreadsheet file.'), 'error');
     } finally {
       setSyncing(false);
     }
@@ -410,20 +498,20 @@ export default function App() {
                     setPortalMode('employee');
                     setSubmittedRecord(null);
                   }}
-                  title="Switch to Employee Self-Service Form"
+                  title="Employee Form"
+                  aria-label="Employee Form"
                 >
                   <ClipboardList size={15} />
-                  <span className="hide-sm">Employee Form</span>
                 </button>
 
                 <button
                   type="button"
                   className="btn btn-secondary"
                   onClick={handleCopyEmployeeLink}
-                  title="Copy shareable Employee-only form URL"
+                  title={copiedEmpLink ? 'Link copied' : 'Share Form (copy employee form link)'}
+                  aria-label={copiedEmpLink ? 'Link copied' : 'Share Form'}
                 >
                   {copiedEmpLink ? <Check size={15} /> : <Link2 size={15} />}
-                  <span className="hide-sm">{copiedEmpLink ? 'Copied' : 'Share Form'}</span>
                 </button>
 
                 {scriptUrl && (
@@ -432,10 +520,10 @@ export default function App() {
                     className="btn btn-secondary"
                     disabled={syncing}
                     onClick={() => syncFromSheet(scriptUrl, includeExtended, false)}
-                    title="Refresh from Google Sheet"
+                    title="Sync from Google Sheet"
+                    aria-label="Sync from Google Sheet"
                   >
                     <RefreshCw size={15} className={syncing ? 'spin' : ''} />
-                    <span className="hide-sm">Sync</span>
                   </button>
                 )}
 
@@ -443,9 +531,10 @@ export default function App() {
                   type="button"
                   className="btn btn-secondary"
                   onClick={() => setSheetModalOpen(true)}
+                  title="Google Sheet settings"
+                  aria-label="Google Sheet settings"
                 >
                   <FileSpreadsheet size={15} />
-                  <span className="hide-sm">Google Sheet</span>
                 </button>
 
                 <button
@@ -453,9 +542,10 @@ export default function App() {
                   className="btn btn-secondary"
                   disabled={syncing}
                   onClick={() => fileInputRef.current?.click()}
+                  title="Import Excel / CSV"
+                  aria-label="Import Excel / CSV"
                 >
                   <Upload size={15} />
-                  <span className="hide-sm">Import</span>
                 </button>
                 <input
                   ref={fileInputRef}
@@ -471,9 +561,10 @@ export default function App() {
                       type="button"
                       className="btn btn-secondary"
                       onClick={() => setExportMenuOpen((o) => !o)}
+                      title="Export"
+                      aria-label="Export"
                     >
                       <Download size={15} />
-                      <span className="hide-sm">Export</span>
                       <ChevronDown size={14} />
                     </button>
                     {exportMenuOpen && (
@@ -481,7 +572,9 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            exportToExcel(records, includeExtended);
+                            exportToExcel(records, includeExtended).catch((err) =>
+                              showToast(err.message || 'Could not create the Excel file.', 'error')
+                            );
                             setExportMenuOpen(false);
                           }}
                         >
@@ -510,9 +603,10 @@ export default function App() {
                       setHrView('form');
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
+                    title="Add Employee"
+                    aria-label="Add Employee"
                   >
                     <UserPlus size={16} />
-                    <span>Add Employee</span>
                   </button>
                 )}
 
@@ -521,6 +615,7 @@ export default function App() {
                   className="btn btn-secondary"
                   onClick={handleLockHrPortal}
                   title="Lock HR Portal"
+                  aria-label="Lock HR Portal"
                 >
                   <Lock size={15} />
                 </button>
@@ -546,7 +641,6 @@ export default function App() {
               <EmployeeForm
                 key={employeeFormKey}
                 mode="employee"
-                includeExtended={includeExtended}
                 saving={saving}
                 onSave={handleEmployeeSubmit}
               />
@@ -555,7 +649,6 @@ export default function App() {
             <EmployeeDirectory
               records={records}
               isConnected={Boolean(scriptUrl)}
-              includeExtended={includeExtended}
               syncing={syncing}
               onAdd={() => {
                 setEditingRecord(null);
@@ -569,6 +662,8 @@ export default function App() {
               }}
               onDelete={handleDeleteRecord}
               onPrint={handlePrint}
+              onDownload={handleDownloadPdf}
+              downloadingId={downloadingId}
               onImportClick={() => fileInputRef.current?.click()}
               onOpenSheetSetup={() => setSheetModalOpen(true)}
             />
@@ -576,7 +671,6 @@ export default function App() {
             <EmployeeForm
               mode="hr"
               initialRecord={editingRecord}
-              includeExtended={includeExtended}
               saving={saving}
               onCancel={() => {
                 setHrView('list');
@@ -591,14 +685,15 @@ export default function App() {
       <HrAuthModal
         isOpen={hrAuthOpen}
         onClose={() => setHrAuthOpen(false)}
-        onUnlock={handleHrUnlocked}
+        sheetConnected={Boolean(scriptUrl)}
+        onUnlock={handleHrUnlock}
       />
 
       <GoogleSheetsModal
         isOpen={sheetModalOpen}
         scriptUrl={scriptUrl}
-        includeExtended={includeExtended}
         localCount={localUnsyncedCount}
+        hasHrPasscode={Boolean(hrPasscode)}
         onClose={() => setSheetModalOpen(false)}
         onSaveConfig={handleSaveConfig}
         onTestAndSync={handleTestAndSync}
@@ -609,7 +704,7 @@ export default function App() {
       <PrintView record={printRecord} />
 
       {toast && (
-        <div className={`toast ${toast.type === 'error' ? 'toast-error' : 'toast-success'}`}>
+        <div className={`toast toast-${toast.type}`} role={toast.type === 'success' ? 'status' : 'alert'}>
           <span>{toast.text}</span>
           <button type="button" onClick={() => setToast(null)} aria-label="Dismiss notification">
             <X size={14} />

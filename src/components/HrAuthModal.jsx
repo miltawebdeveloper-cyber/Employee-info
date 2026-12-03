@@ -2,36 +2,43 @@ import React, { useState } from 'react';
 import { Lock, X, AlertCircle, ShieldCheck } from 'lucide-react';
 
 const PASSCODE_STORAGE_KEY = 'employee_info_hr_passcode_v1';
+const DEFAULT_LOCAL_PASSCODE = 'HR@2026';
 
-export function getHrPasscode() {
-  return (
-    localStorage.getItem(PASSCODE_STORAGE_KEY) ||
-    import.meta.env.VITE_HR_PASSCODE ||
-    'HR@2026'
-  );
+/**
+ * Passcode for the HR Portal when NO Google Sheet is connected (records live only in
+ * this browser). With a sheet connected, the Apps Script checks the passcode instead
+ * (its HR_PASSCODE script property), so it is never stored in the website.
+ */
+export function getLocalHrPasscode() {
+  return localStorage.getItem(PASSCODE_STORAGE_KEY) || DEFAULT_LOCAL_PASSCODE;
 }
 
-export function setHrPasscode(newCode) {
+export function setLocalHrPasscode(newCode) {
   const clean = (newCode || '').trim();
   if (clean) {
     localStorage.setItem(PASSCODE_STORAGE_KEY, clean);
   }
 }
 
-export default function HrAuthModal({ isOpen, onClose, onUnlock }) {
+export default function HrAuthModal({ isOpen, sheetConnected, onClose, onUnlock }) {
   const [passcode, setPasscode] = useState('');
   const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (passcode === getHrPasscode()) {
+    if (!passcode || checking) return;
+    setChecking(true);
+    setError('');
+    try {
+      await onUnlock(passcode);
       setPasscode('');
-      setError('');
-      onUnlock();
-    } else {
-      setError('Incorrect HR passcode. Please try again.');
+    } catch (err) {
+      setError(err.message || 'Incorrect HR passcode. Please try again.');
+    } finally {
+      setChecking(false);
     }
   };
 
@@ -61,6 +68,7 @@ export default function HrAuthModal({ isOpen, onClose, onUnlock }) {
                 id="hr-passcode-input"
                 type="password"
                 autoFocus
+                autoComplete="current-password"
                 value={passcode}
                 onChange={(e) => {
                   setPasscode(e.target.value);
@@ -80,8 +88,18 @@ export default function HrAuthModal({ isOpen, onClose, onUnlock }) {
             <div className="hint-note">
               <ShieldCheck size={15} />
               <span>
-                Employees do not need this passcode—they submit directly on the main form. Default passcode is{' '}
-                <code>HR@2026</code> (configurable via <code>VITE_HR_PASSCODE</code> or inside HR Settings).
+                Employees do not need this passcode—they submit directly on the main form.{' '}
+                {sheetConnected ? (
+                  <>
+                    The passcode is checked by your Google Apps Script (<code>HR_PASSCODE</code> in
+                    its Script properties).
+                  </>
+                ) : (
+                  <>
+                    No Google Sheet is connected, so this browser&apos;s passcode is used (default{' '}
+                    <code>{DEFAULT_LOCAL_PASSCODE}</code>, changeable in Google Sheet settings).
+                  </>
+                )}
               </span>
             </div>
           </div>
@@ -90,8 +108,8 @@ export default function HrAuthModal({ isOpen, onClose, onUnlock }) {
             <button type="button" className="btn btn-secondary" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
-              Unlock HR Portal
+            <button type="submit" className="btn btn-primary" disabled={!passcode || checking}>
+              {checking ? 'Checking…' : 'Unlock HR Portal'}
             </button>
           </div>
         </form>
