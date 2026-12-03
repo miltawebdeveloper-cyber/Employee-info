@@ -10,8 +10,7 @@ import miltaLogo from '../assets/milta-logo.jpg';
  * It is laid out into A4 pages (.pf-page) that both Print and Download PDF use.
  */
 
-const FORM_INTRO =
-  'Please fill in your personal, educational, and employment details accurately. Fields marked * are mandatory.';
+const COMPANY_NAME = 'Milta Accounting Services Pvt. Ltd';
 
 function formatDate(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -127,20 +126,32 @@ function EmploymentTable({ groups, valueOf }) {
   );
 }
 
+// Page 1 letterhead: logo, company and form title, with a passport photo box
 function Letterhead() {
   return (
     <div className="pf-header">
-      <img src={miltaLogo} alt="Milta Accounting Services Pvt. Ltd" className="pf-logo" />
-      <div className="pf-title-block">
-        <h2 className="form-page-title">Employee Information Form</h2>
-        <p className="form-page-sub">{FORM_INTRO}</p>
+      <div className="pf-header-main">
+        <div className="pf-brand">
+          <img src={miltaLogo} alt={COMPANY_NAME} className="pf-logo" />
+          <div className="pf-brand-text">
+            <div className="pf-company">{COMPANY_NAME}</div>
+            <h2 className="pf-title">Employee Information Form</h2>
+            <div className="pf-tagline">
+              Confidential · Fields marked <span className="req-star">*</span> are mandatory
+            </div>
+          </div>
+        </div>
       </div>
+
       <div className="pf-photo-box">
-        Affix recent
-        <br />
-        passport size
-        <br />
-        photograph
+        <span>
+          Affix recent
+          <br />
+          passport size
+          <br />
+          photograph
+        </span>
+        <span className="pf-photo-size">35 × 45 mm</span>
       </div>
     </div>
   );
