@@ -86,6 +86,53 @@ function formatAmount(value) {
   return Number(plain).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
 
+const EDUCATION_ROWS = [
+  { label: '10th Standard', school: 's10', pct: 'p10', year: 'y10' },
+  { label: '12th Standard / Diploma', school: 's12', pct: 'p12', year: 'y12' },
+  { label: 'Undergraduate (UG)', degree: 'ugDeg', school: 'ugCol', major: 'ugMajor', pct: 'ugPct', year: 'ugYear' },
+  { label: 'Postgraduate (PG)', degree: 'pgDeg', school: 'pgCol', major: 'pgMajor', pct: 'pgPct', year: 'pgYear' },
+];
+
+function EducationTable({ valueOf }) {
+  return (
+    <div className="pf-table-wrap">
+      <table className="pf-table pf-education-table">
+        <colgroup>
+          <col style={{ width: '21%' }} />
+          <col style={{ width: '27%' }} />
+          <col style={{ width: '22%' }} />
+          <col style={{ width: '16%' }} />
+          <col style={{ width: '14%' }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Qualification</th>
+            <th>Degree / School</th>
+            <th>Major / Specialization</th>
+            <th>Percentage / CGPA</th>
+            <th>Year of Passing</th>
+          </tr>
+        </thead>
+        <tbody>
+          {EDUCATION_ROWS.map((row) => (
+            <tr key={row.label}>
+              <td>{row.label}</td>
+              <td>
+                {row.degree
+                  ? [valueOf(row.degree), valueOf(row.school)].filter(Boolean).join(' - ')
+                  : valueOf(row.school)}
+              </td>
+              <td>{row.major ? valueOf(row.major) : '-'}</td>
+              <td>{valueOf(row.pct)}</td>
+              <td>{valueOf(row.year)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function EmploymentTable({ groups, valueOf }) {
   const cellText = (field) => {
     const value = valueOf(field.key);
@@ -166,7 +213,7 @@ function SectionCard({ section, groups, continued, valueOf, employeeName }) {
   const shownGroups = section.groups && (groups ? section.groups.slice(...groups) : section.groups);
 
   return (
-    <section className="card form-section-card pf-card">
+    <section className={`card form-section-card pf-card ${section.hrOnly ? 'pf-card-hr' : ''}`}>
       <div className="section-header">
         <div>
           <h3>
@@ -189,7 +236,9 @@ function SectionCard({ section, groups, continued, valueOf, employeeName }) {
 
       {isDeclaration && <SignatureRow employeeName={employeeName} />}
 
-      {section.id === 'employment' ? (
+      {section.id === 'education' ? (
+        <EducationTable valueOf={valueOf} />
+      ) : section.id === 'employment' ? (
         <EmploymentTable groups={section.groups} valueOf={valueOf} />
       ) : shownGroups && (
         <div className="groups-stack">
@@ -249,7 +298,7 @@ function paginate(root) {
 
   [...main.children].forEach((card, index) => {
     const section = FORM_SECTIONS[index];
-    const height = card.offsetHeight;
+    const height = card.offsetHeight + px(card, 'marginTop') + px(card, 'marginBottom');
     const stack = card.querySelector('.groups-stack');
 
     if (!stack || fits(height)) {

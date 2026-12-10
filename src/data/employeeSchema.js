@@ -95,12 +95,14 @@ export const FORM_SECTIONS = [
       {
         key: 'blood',
         label: 'Blood Group',
+        required: true,
         type: 'select',
         options: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'],
       },
       {
         key: 'marital',
         label: 'Marital Status',
+        required: true,
         type: 'select',
         options: ['Single', 'Married', 'Divorced', 'Widowed'],
       },
@@ -149,8 +151,8 @@ export const FORM_SECTIONS = [
     title: 'Family Details',
     subtitle: 'Parents and dependents information',
     fields: [
-      { key: 'father', label: 'Father Name' },
-      { key: 'mother', label: 'Mother Name' },
+      { key: 'father', label: 'Father Name', required: true },
+      { key: 'mother', label: 'Mother Name', required: true },
       { key: 'spouse', label: 'Spouse Name (If applicable)' },
       { key: 'kids', label: 'No. of Children (If applicable)', type: 'number', min: 0 },
     ],
@@ -177,27 +179,27 @@ export const FORM_SECTIONS = [
       {
         label: '10th Standard',
         fields: [
-          { key: 's10', label: '10th School Name' },
-          { key: 'p10', label: '10th Percentage / CGPA' },
-          { key: 'y10', label: 'Year of Passing' },
+          { key: 's10', label: '10th School Name', required: true },
+          { key: 'p10', label: '10th Percentage / CGPA', required: true },
+          { key: 'y10', label: 'Year of Passing', required: true },
         ],
       },
       {
         label: '12th Standard / Diploma',
         fields: [
-          { key: 's12', label: '12th School Name' },
-          { key: 'p12', label: '12th Percentage / CGPA' },
-          { key: 'y12', label: 'Year of Passing' },
+          { key: 's12', label: '12th School Name', required: true },
+          { key: 'p12', label: '12th Percentage / CGPA', required: true },
+          { key: 'y12', label: 'Year of Passing', required: true },
         ],
       },
       {
         label: 'Undergraduate (UG)',
         fields: [
-          { key: 'ugDeg', label: 'UG Degree', placeholder: 'e.g. B.E / B.Sc / B.Com' },
-          { key: 'ugMajor', label: 'Major / Specialization' },
-          { key: 'ugCol', label: 'Name of the College' },
-          { key: 'ugPct', label: 'Percentage / CGPA' },
-          { key: 'ugYear', label: 'Year of Passing' },
+          { key: 'ugDeg', label: 'UG Degree', required: true, placeholder: 'e.g. B.E / B.Sc / B.Com' },
+          { key: 'ugMajor', label: 'Major / Specialization', required: true },
+          { key: 'ugCol', label: 'Name of the College', required: true },
+          { key: 'ugPct', label: 'Percentage / CGPA', required: true },
+          { key: 'ugYear', label: 'Year of Passing', required: true },
         ],
       },
       {
