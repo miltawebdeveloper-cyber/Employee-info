@@ -805,7 +805,6 @@ export default function App() {
           ) : !hrUnlocked ? (
             <HrLogin
               mode={!scriptUrl && !localPasswordSet ? 'create' : 'signin'}
-              sheetConnected={Boolean(scriptUrl)}
               onSignIn={handleSignIn}
               onCreatePassword={handleCreateLocalPassword}
             />

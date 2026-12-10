@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Lock, AlertCircle, ShieldCheck, KeyRound } from 'lucide-react';
+import { Lock, AlertCircle, KeyRound } from 'lucide-react';
 import { MIN_PASSWORD_LENGTH, newPasswordProblem } from '../services/hrPassword';
 
 /**
  * HR sign-in: the site's main page until HR signs in.
  * mode 'create' appears once, when no Google Sheet is connected and this browser has no HR password yet.
  */
-export default function HrLogin({ mode = 'signin', sheetConnected, onSignIn, onCreatePassword }) {
+export default function HrLogin({ mode = 'signin', onSignIn, onCreatePassword }) {
   const creating = mode === 'create';
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -98,26 +98,6 @@ export default function HrLogin({ mode = 'signin', sheetConnected, onSignIn, onC
           <button type="submit" className="btn btn-primary hr-login-submit" disabled={!password || busy}>
             {busy ? (creating ? 'Saving…' : 'Signing in…') : creating ? 'Create password & sign in' : 'Sign in'}
           </button>
-
-          <div className="hint-note">
-            <ShieldCheck size={15} />
-            <span>
-              Only HR signs in. Employees fill in their details on the employee form (the{' '}
-              <strong>Employee Form</strong> button above, or the shared employee link).{' '}
-              {sheetConnected ? (
-                <>
-                  Your Google Apps Script checks the password and keeps only a protected (hashed) copy of
-                  it. Forgot it? The Google Sheet owner can set a new one in Apps Script → Project Settings
-                  → Script properties → <code>HR_PASSWORD</code>.
-                </>
-              ) : (
-                <>
-                  No Google Sheet is connected, so this password protects the HR Portal in this browser only.
-                  The browser keeps only a protected (hashed) copy of it.
-                </>
-              )}
-            </span>
-          </div>
         </form>
       </div>
     </section>
