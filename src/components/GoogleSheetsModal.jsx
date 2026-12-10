@@ -14,25 +14,23 @@ import {
 } from 'lucide-react';
 import appsScriptCode from '../../google-apps-script/Code.gs?raw';
 
-import { getLocalHrPasscode, setLocalHrPasscode } from './HrAuthModal';
-
 const GOOGLE_SHEET_URL = import.meta.env.VITE_GOOGLE_SHEET_URL || '';
 
 export default function GoogleSheetsModal({
   isOpen,
   scriptUrl,
   localCount,
-  hasHrPasscode,
+  hasSheetSession,
   onClose,
+  onChangePassword,
   onSaveConfig,
   onTestAndSync,
   onInitHeaders,
   onPushLocalToSheet,
 }) {
   const [urlInput, setUrlInput] = useState(scriptUrl);
-  const [hrCodeInput, setHrCodeInput] = useState(() => getLocalHrPasscode());
-  // HR passcode from the Apps Script, asked for here until the app has a verified one
-  const [sheetPasscode, setSheetPasscode] = useState('');
+  // HR password, asked for here when HR isn't signed in to this Apps Script yet
+  const [sheetPassword, setSheetPassword] = useState('');
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showCode, setShowCode] = useState(false);
@@ -42,6 +40,8 @@ export default function GoogleSheetsModal({
   if (!isOpen) return null;
 
   const employeeFormUrl = `${window.location.origin}${window.location.pathname}?view=form`;
+  // A sign-in belongs to one Apps Script, so a new URL needs the password too
+  const needsSheetPassword = !hasSheetSession || urlInput.trim() !== (scriptUrl || '').trim();
 
   const handleCopyEmployeeLink = async () => {
     try {
@@ -51,15 +51,6 @@ export default function GoogleSheetsModal({
     } catch {
       setStatusMsg({ type: 'success', text: `Employee Form URL: ${employeeFormUrl}` });
     }
-  };
-
-  const handleSavePasscode = () => {
-    if (!hrCodeInput.trim()) {
-      setStatusMsg({ type: 'error', text: 'HR passcode cannot be empty.' });
-      return;
-    }
-    setLocalHrPasscode(hrCodeInput);
-    setStatusMsg({ type: 'success', text: 'HR passcode updated for this browser.' });
   };
 
   const handleCopyScript = async () => {
@@ -78,10 +69,10 @@ export default function GoogleSheetsModal({
       setStatusMsg({ type: 'error', text: 'Please paste your Google Apps Script Web App URL first.' });
       return;
     }
-    if (!hasHrPasscode && !sheetPasscode) {
+    if (needsSheetPassword && !sheetPassword) {
       setStatusMsg({
         type: 'error',
-        text: 'Enter the HR passcode you set as HR_PASSCODE in the Apps Script Script properties.',
+        text: 'Enter the HR password (the one set as HR_PASSWORD in the Apps Script Script properties).',
       });
       return;
     }
@@ -89,7 +80,8 @@ export default function GoogleSheetsModal({
     setStatusMsg(null);
     try {
       onSaveConfig(cleanUrl);
-      const res = await fn(cleanUrl, hasHrPasscode ? undefined : sheetPasscode);
+      const res = await fn(cleanUrl, needsSheetPassword ? sheetPassword : undefined);
+      setSheetPassword('');
       setStatusMsg({ type: 'success', text: successText(res) });
     } catch (err) {
       setStatusMsg({ type: 'error', text: err.message || 'Action failed.' });
@@ -152,8 +144,9 @@ export default function GoogleSheetsModal({
               <li>Open your Google Sheet, click <strong>Extensions → Apps Script</strong>.</li>
               <li>Click <strong>Copy Apps Script</strong> above and paste it into <code>Code.gs</code> (replacing existing code), then save.</li>
               <li>
-                Open <strong>Project Settings (gear) → Script properties</strong> and add <code>HR_PASSCODE</code> with
-                your HR passcode. Only the Apps Script knows it; it is never stored in this website.
+                Open <strong>Project Settings (gear) → Script properties</strong> and add <code>HR_PASSWORD</code> with
+                HR&apos;s password (at least 10 characters). At the first sign-in the script swaps it for a protected
+                hash and deletes the plain text. It is never stored in this website.
               </li>
               <li>
                 Click <strong>Deploy → New deployment → Web app</strong>. Set <em>Execute as: Me</em> and{' '}
@@ -181,15 +174,15 @@ export default function GoogleSheetsModal({
             />
           </div>
 
-          {!hasHrPasscode && (
+          {needsSheetPassword && (
             <div className="form-field">
-              <label htmlFor="gs-passcode-input">HR passcode (HR_PASSCODE from Apps Script)</label>
+              <label htmlFor="gs-password-input">HR password for this Apps Script</label>
               <input
-                id="gs-passcode-input"
+                id="gs-password-input"
                 type="password"
                 autoComplete="current-password"
-                value={sheetPasscode}
-                onChange={(e) => setSheetPasscode(e.target.value)}
+                value={sheetPassword}
+                onChange={(e) => setSheetPassword(e.target.value)}
                 placeholder="Needed to read and manage the sheet"
               />
             </div>
@@ -273,33 +266,25 @@ export default function GoogleSheetsModal({
               </button>
             </div>
 
-            {scriptUrl ? (
-              <div className="hr-setting-row">
-                <div>
-                  <strong>HR Portal Passcode</strong>
-                  <span>
-                    Change it in Apps Script → Project Settings → Script properties → <code>HR_PASSCODE</code>.
-                    HR then unlocks with the new passcode.
-                  </span>
-                </div>
+            <div className="hr-setting-row">
+              <div>
+                <strong>HR Password</strong>
+                <span>
+                  {scriptUrl
+                    ? 'Checked by your Apps Script, which keeps only a hashed copy. Changing it signs HR out on other devices.'
+                    : 'Protects the HR Portal in this browser. Only a hashed copy is kept.'}
+                </span>
               </div>
-            ) : (
-              <div className="hr-setting-row">
-                <div className="hr-passcode-field">
-                  <label htmlFor="hr-passcode-setting">HR Portal Passcode (this browser only)</label>
-                  <input
-                    id="hr-passcode-setting"
-                    type="password"
-                    value={hrCodeInput}
-                    onChange={(e) => setHrCodeInput(e.target.value)}
-                  />
-                </div>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleSavePasscode}>
-                  <KeyRound size={14} />
-                  Update Passcode
-                </button>
-              </div>
-            )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onChangePassword}
+                disabled={Boolean(scriptUrl) && !hasSheetSession}
+              >
+                <KeyRound size={14} />
+                Change Password
+              </button>
+            </div>
           </div>
         </div>
 

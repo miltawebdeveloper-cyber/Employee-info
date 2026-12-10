@@ -10,7 +10,7 @@ import {
   ChevronDown,
   X,
   ShieldCheck,
-  Lock,
+  LogOut,
   ClipboardList,
   Link2,
   Check,
@@ -19,21 +19,27 @@ import EmployeeDirectory from './components/EmployeeDirectory';
 import EmployeeForm from './components/EmployeeForm';
 import EmployeeSuccess from './components/EmployeeSuccess';
 import GoogleSheetsModal from './components/GoogleSheetsModal';
-import HrAuthModal, { getLocalHrPasscode } from './components/HrAuthModal';
+import HrLogin from './components/HrLogin';
+import ChangePasswordModal from './components/ChangePasswordModal';
 import PrintView from './components/PrintView';
 import { exportToCsv, exportToExcel, parseSpreadsheetFile } from './services/excelService';
 import { downloadEmployeePdf } from './services/pdfService';
 import { storedFields, validateFields } from './data/validation';
+import { hasLocalPassword, setLocalPassword, verifyLocalPassword } from './services/hrPassword';
 import {
+  changeSheetPassword,
   createSheetEmployee,
   deleteSheetEmployee,
   fetchSheetEmployees,
   getSavedScriptUrl,
   importBatchToSheet,
   initSheetHeaders,
+  isSessionError,
   loadLocalRecords,
   saveLocalRecords,
   saveScriptUrl,
+  signInToSheet,
+  signOutOfSheet,
   updateSheetEmployee,
 } from './services/googleSheets';
 
@@ -54,14 +60,16 @@ function persistBrowserOnlyRecords(list) {
 }
 
 /**
- * HR session for this browser tab, so a page refresh keeps HR where they were.
+ * HR sign-in for this browser tab, so a page refresh keeps HR where they were.
  * Held in sessionStorage: it belongs to this tab only and is gone when the tab closes.
- * It also ends when HR presses Lock, or after 8 hours without any activity.
+ * With a Google Sheet it holds the Apps Script's session token, never the password.
+ * It ends when HR signs out, or after 6 hours without any activity (as in the Apps Script).
  */
-const HR_SESSION_KEY = 'employee_info_hr_session_v1';
-const HR_SESSION_MS = 8 * 60 * 60 * 1000;
+const HR_SESSION_KEY = 'employee_info_hr_session_v2';
+const HR_SESSION_MS = 6 * 60 * 60 * 1000;
 
 function loadHrSession() {
+  sessionStorage.removeItem('employee_info_hr_session_v1'); // held the plain passcode in earlier versions
   try {
     const session = JSON.parse(sessionStorage.getItem(HR_SESSION_KEY) || 'null');
     if (session && session.expiresAt > Date.now()) return session;
@@ -88,9 +96,12 @@ export default function App() {
   // HR session saved before a page refresh (never restored on the employee-only link)
   const [savedSession] = useState(() => (isStrictEmployeeLink ? null : loadHrSession()));
 
-  const [portalMode, setPortalMode] = useState(savedSession?.portalMode === 'hr' ? 'hr' : 'employee'); // 'employee' | 'hr'
+  // The HR Portal is the main page; the employee form is the ?view=form link (or HR's
+  // "Employee Form" button). Until HR signs in, the HR Portal shows its sign-in page.
+  const [portalMode, setPortalMode] = useState(
+    isStrictEmployeeLink || savedSession?.portalMode === 'employee' ? 'employee' : 'hr'
+  ); // 'employee' | 'hr'
   const [hrUnlocked, setHrUnlocked] = useState(Boolean(savedSession));
-  const [hrAuthOpen, setHrAuthOpen] = useState(false);
 
   // Employee self-service state
   const [submittedRecord, setSubmittedRecord] = useState(null);
@@ -101,8 +112,10 @@ export default function App() {
   // Rows from Google Sheets are kept in memory only; localStorage holds just the records
   // that exist solely in this browser (no sheet connected, or not yet pushed to it).
   const [records, setRecords] = useState(() => loadBrowserOnlyRecords());
-  // HR passcode verified by the Apps Script, kept for this tab's HR session (see loadHrSession)
-  const [hrPasscode, setHrPasscode] = useState(savedSession?.passcode || '');
+  // Session token from the Apps Script while HR is signed in to the Google Sheet (see loadHrSession)
+  const [hrToken, setHrToken] = useState(savedSession?.token || '');
+  // Without a Google Sheet, whether this browser has an HR password yet (if not, HR creates one)
+  const [localPasswordSet, setLocalPasswordSet] = useState(() => hasLocalPassword());
   // An open "Add Employee" form comes back straight away; an edit form reopens once its record loads
   const [hrView, setHrView] = useState(
     savedSession?.view === 'form' && !savedSession.editingId ? 'form' : 'list'
@@ -115,6 +128,7 @@ export default function App() {
   const [printRecord, setPrintRecord] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
   const [sheetModalOpen, setSheetModalOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [copiedEmpLink, setCopiedEmpLink] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -158,21 +172,38 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // A rejected passcode (e.g. HR_PASSCODE was changed) is forgotten so HR re-enters it
-  const sheetErrorMessage = useCallback((err, fallback) => {
-    if (err?.code === 'UNAUTHORIZED') {
-      setHrPasscode('');
-      return 'The HR passcode was rejected (it may have been changed). Lock the HR Portal and unlock it again.';
-    }
-    return err?.message || fallback;
+  // Back to the sign-in page, dropping employee data loaded from the sheet (this browser's own records stay)
+  const endHrSession = useCallback(() => {
+    clearHrSession();
+    setHrUnlocked(false);
+    setHrToken('');
+    setRecords(loadBrowserOnlyRecords());
+    setPortalMode('hr');
+    setHrView('list');
+    setEditingRecord(null);
+    setSheetModalOpen(false);
+    setChangePasswordOpen(false);
   }, []);
 
+  // When the Apps Script no longer accepts HR's sign-in (it expired, HR signed out elsewhere, or the
+  // password was changed or reset), HR is signed out here too and told why
+  const sheetErrorMessage = useCallback(
+    (err, fallback) => {
+      if (isSessionError(err)) {
+        endHrSession();
+        return err.message || 'Your HR sign-in has expired. Please sign in again.';
+      }
+      return err?.message || fallback;
+    },
+    [endHrSession]
+  );
+
   const syncFromSheet = useCallback(
-    async (url = scriptUrl, ext = includeExtended, silent = false, passcode = hrPasscode) => {
+    async (url = scriptUrl, ext = includeExtended, silent = false, token = hrToken) => {
       if (!url) return null;
       setSyncing(true);
       try {
-        const res = await fetchSheetEmployees(url, ext, passcode);
+        const res = await fetchSheetEmployees(url, ext, token);
         setRecords(res.records);
         persistBrowserOnlyRecords(res.records);
         if (!silent) {
@@ -189,11 +220,11 @@ export default function App() {
         setSyncing(false);
       }
     },
-    [scriptUrl, includeExtended, hrPasscode, showToast, sheetErrorMessage]
+    [scriptUrl, includeExtended, hrToken, showToast, sheetErrorMessage]
   );
 
   // After a refresh: reload the records and reopen the employee HR was editing.
-  // If the passcode no longer works (changed in the Apps Script), HR must unlock again.
+  // If the Apps Script no longer accepts the sign-in, HR is back on the sign-in page.
   const sessionRestored = useRef(false);
   useEffect(() => {
     if (!savedSession || sessionRestored.current) return;
@@ -212,69 +243,95 @@ export default function App() {
       reopenEditing(records);
       return;
     }
-    syncFromSheet(scriptUrl, includeExtended, true, savedSession.passcode)
+    syncFromSheet(scriptUrl, includeExtended, true, savedSession.token || '')
       .then((res) => reopenEditing(res.records))
-      .catch((err) => {
-        if (err.code === 'UNAUTHORIZED' || err.code === 'PASSCODE_NOT_SET') {
-          clearHrSession();
-          setHrUnlocked(false);
-          setHrPasscode('');
-          setPortalMode('employee');
-          showToast('Your HR session has ended. Please unlock the HR Portal again.', 'error');
-        } else {
-          showToast(err.message || 'Could not reach Google Sheets.', 'error');
-        }
-      });
+      .catch((err) => showToast(err.message || 'Could not reach Google Sheets.', 'error'));
     // Runs once, on the first render after a refresh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep the tab's HR session in step with where HR is (each change also extends the 8 hours)
+  // Keep the tab's HR session in step with where HR is (each change also extends the 6 hours)
   useEffect(() => {
     if (!hrUnlocked) return;
     saveHrSession({
-      passcode: scriptUrl ? hrPasscode : '',
+      token: scriptUrl ? hrToken : '',
       portalMode,
       view: hrView,
       editingId: editingRecord?._id || null,
     });
-  }, [hrUnlocked, hrPasscode, portalMode, hrView, editingRecord, scriptUrl]);
+  }, [hrUnlocked, hrToken, portalMode, hrView, editingRecord, scriptUrl]);
 
+  // Shows the HR Portal: its sign-in page until HR signs in, then the employee records
   const handleOpenHrPortal = () => {
-    if (hrUnlocked) {
-      setPortalMode('hr');
-      if (scriptUrl) {
-        syncFromSheet(scriptUrl, includeExtended, true).catch(() => {});
-      }
-    } else {
-      setHrAuthOpen(true);
+    setPortalMode('hr');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (hrUnlocked && scriptUrl) {
+      syncFromSheet(scriptUrl, includeExtended, true).catch(() => {});
     }
   };
 
-  // Throws with a message for the login box when the passcode is wrong
-  const handleHrUnlock = async (passcode) => {
-    if (scriptUrl) {
-      // The Apps Script checks the passcode; loading the records is the check
-      await syncFromSheet(scriptUrl, includeExtended, true, passcode);
-      setHrPasscode(passcode);
-    } else if (passcode !== getLocalHrPasscode()) {
-      throw new Error('Incorrect HR passcode. Please try again.');
-    }
-    setHrAuthOpen(false);
+  const handleOpenEmployeeForm = () => {
+    setPortalMode('employee');
+    setSubmittedRecord(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const enterHrPortal = () => {
     setHrUnlocked(true);
     setPortalMode('hr');
     setHrView('list');
   };
 
-  const handleLockHrPortal = () => {
-    clearHrSession();
-    setHrUnlocked(false);
-    setHrPasscode('');
-    // Drop employee data loaded from the sheet; keep only this browser's own records
-    setRecords(loadBrowserOnlyRecords());
-    setPortalMode('employee');
-    setHrView('list');
-    setEditingRecord(null);
+  // Signs in to the Apps Script: one request returns the session token and the employee list
+  const signInAndLoad = async (url, password) => {
+    const res = await signInToSheet(url, password, includeExtended);
+    setRecords(res.records);
+    persistBrowserOnlyRecords(res.records);
+    setHrToken(res.token);
+    return res;
+  };
+
+  // Throws with a message for the sign-in page when the password is wrong
+  const handleSignIn = async (password) => {
+    if (scriptUrl) {
+      await signInAndLoad(scriptUrl, password);
+    } else if (!(await verifyLocalPassword(password))) {
+      throw new Error('Incorrect HR password. Please try again.');
+    }
+    enterHrPortal();
+  };
+
+  // No Google Sheet and no HR password in this browser yet: HR creates one
+  const handleCreateLocalPassword = async (password) => {
+    await setLocalPassword(password);
+    setLocalPasswordSet(true);
+    enterHrPortal();
+  };
+
+  const handleSignOut = () => {
+    if (scriptUrl && hrToken) {
+      // Ends the session in the Apps Script too; HR is signed out here even if this fails
+      signOutOfSheet(scriptUrl, hrToken).catch(() => {});
+    }
+    endHrSession();
+    showToast('You have signed out.');
+  };
+
+  const handleChangePassword = async (currentPassword, newPassword) => {
+    if (scriptUrl) {
+      try {
+        setHrToken(await changeSheetPassword(scriptUrl, hrToken, currentPassword, newPassword));
+      } catch (err) {
+        throw new Error(sheetErrorMessage(err, 'Could not change the password.'));
+      }
+      showToast('HR password changed. HR has been signed out on every other device.');
+    } else {
+      if (!(await verifyLocalPassword(currentPassword))) {
+        throw new Error('The current password is not correct.');
+      }
+      await setLocalPassword(newPassword);
+      showToast('HR password changed.');
+    }
   };
 
   const handleCopyEmployeeLink = async () => {
@@ -294,31 +351,31 @@ export default function App() {
     saveScriptUrl(newUrl);
   };
 
-  // Google Sheet settings actions. `passcode` is given when the settings window asked for it
-  // (no verified passcode yet); once the Apps Script accepts it, it is kept for the session.
-  const handleTestAndSync = async (url, passcode = hrPasscode) => {
-    const res = await syncFromSheet(url, includeExtended, true, passcode);
-    setHrPasscode(passcode);
-    return res;
-  };
+  // Google Sheet settings actions. `password` is given when the settings window asked for it
+  // (HR isn't signed in to that Apps Script yet): HR signs in to it first.
+  const sheetTokenFor = async (url, password) =>
+    password ? (await signInAndLoad(url, password)).token : hrToken;
 
-  const handleInitHeaders = async (url, passcode = hrPasscode) => {
+  // Signing in already loads the records, so it doubles as the sync
+  const handleTestAndSync = async (url, password) =>
+    password ? signInAndLoad(url, password) : syncFromSheet(url, includeExtended, true);
+
+  const handleInitHeaders = async (url, password) => {
+    const token = await sheetTokenFor(url, password);
     try {
-      const res = await initSheetHeaders(url, includeExtended, passcode);
-      setHrPasscode(passcode);
-      return res;
+      return await initSheetHeaders(url, includeExtended, token);
     } catch (err) {
       throw new Error(sheetErrorMessage(err, 'Could not set up the sheet headers.'));
     }
   };
 
-  const handlePushLocalToSheet = async (url, passcode = hrPasscode) => {
+  const handlePushLocalToSheet = async (url, password) => {
     const localOnly = records.filter((r) => !r._sheetRow);
     const toPush = localOnly.length ? localOnly : records;
+    const token = await sheetTokenFor(url, password);
     try {
-      const res = await importBatchToSheet(url, toPush, includeExtended, passcode);
-      setHrPasscode(passcode);
-      await syncFromSheet(url, includeExtended, true, passcode);
+      const res = await importBatchToSheet(url, toPush, includeExtended, token);
+      await syncFromSheet(url, includeExtended, true, token);
       return res;
     } catch (err) {
       throw new Error(sheetErrorMessage(err, 'Could not upload local records.'));
@@ -416,7 +473,7 @@ export default function App() {
 
       if (scriptUrl) {
         if (isEditing && savedRecord._sheetRow) {
-          await updateSheetEmployee(scriptUrl, savedRecord, includeExtended, hrPasscode);
+          await updateSheetEmployee(scriptUrl, savedRecord, includeExtended, hrToken);
         } else {
           const res = await createSheetEmployee(scriptUrl, savedRecord, includeExtended);
           savedRecord._sheetRow = res.sheetRow;
@@ -461,7 +518,7 @@ export default function App() {
     setSyncing(true);
     try {
       if (scriptUrl && record._sheetRow) {
-        await deleteSheetEmployee(scriptUrl, record._sheetRow, hrPasscode);
+        await deleteSheetEmployee(scriptUrl, record._sheetRow, hrToken);
         await syncFromSheet(scriptUrl, includeExtended, true);
         showToast(`${label} deleted from Google Sheet.`);
       } else {
@@ -502,7 +559,7 @@ export default function App() {
         : '';
 
       if (scriptUrl) {
-        await importBatchToSheet(scriptUrl, imported, includeExtended, hrPasscode);
+        await importBatchToSheet(scriptUrl, imported, includeExtended, hrToken);
         await syncFromSheet(scriptUrl, includeExtended, true);
         showToast(`Imported ${imported.length} employee(s) into Google Sheets.${incompleteNote}`, incomplete ? 'warning' : 'success');
       } else {
@@ -521,6 +578,8 @@ export default function App() {
   };
 
   const localUnsyncedCount = scriptUrl ? records.filter((r) => !r._sheetRow).length : records.length;
+  // HR tools and records appear only once HR has signed in
+  const hrActive = portalMode === 'hr' && hrUnlocked;
 
   return (
     <>
@@ -530,7 +589,7 @@ export default function App() {
             <div
               className="brand"
               onClick={() => {
-                if (portalMode === 'hr') setHrView('list');
+                if (hrActive) setHrView('list');
               }}
               role="button"
               tabIndex={0}
@@ -541,7 +600,7 @@ export default function App() {
                   Employee Information
                   {portalMode === 'hr' && <span className="hr-mode-tag">HR Portal</span>}
                 </h1>
-                {portalMode === 'hr' ? (
+                {hrActive ? (
                   <button
                     type="button"
                     className={`connection-pill ${scriptUrl ? 'connected' : 'local'}`}
@@ -557,6 +616,10 @@ export default function App() {
                         : 'Local Browser Storage (Configure Sheets)'}
                     </span>
                   </button>
+                ) : portalMode === 'hr' ? (
+                  <div className="employee-sub-status">
+                    <span>Sign in to manage employee records</span>
+                  </div>
                 ) : (
                   <div className="employee-sub-status">
                     {scriptUrl ? (
@@ -580,19 +643,23 @@ export default function App() {
                     onClick={handleOpenHrPortal}
                   >
                     <ShieldCheck size={15} />
-                    <span>HR Portal</span>
+                    <span>{hrUnlocked ? 'HR Portal' : 'HR Sign in'}</span>
                   </button>
                 )}
+              </div>
+            ) : !hrUnlocked ? (
+              <div className="topbar-actions">
+                <button type="button" className="btn btn-secondary" onClick={handleOpenEmployeeForm}>
+                  <ClipboardList size={15} />
+                  <span>Employee Form</span>
+                </button>
               </div>
             ) : (
               <div className="topbar-actions">
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => {
-                    setPortalMode('employee');
-                    setSubmittedRecord(null);
-                  }}
+                  onClick={handleOpenEmployeeForm}
                   title="Employee Form"
                   aria-label="Employee Form"
                 >
@@ -640,7 +707,7 @@ export default function App() {
                   title="Import Excel / CSV"
                   aria-label="Import Excel / CSV"
                 >
-                  <Upload size={15} />
+                  <Download size={15} />
                 </button>
                 <input
                   ref={fileInputRef}
@@ -659,7 +726,7 @@ export default function App() {
                       title="Export"
                       aria-label="Export"
                     >
-                      <Download size={15} />
+                      <Upload size={15} />
                       <ChevronDown size={14} />
                     </button>
                     {exportMenuOpen && (
@@ -705,14 +772,9 @@ export default function App() {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={handleLockHrPortal}
-                  title="Lock HR Portal"
-                  aria-label="Lock HR Portal"
-                >
-                  <Lock size={15} />
+                <button type="button" className="btn btn-secondary" onClick={handleSignOut} title="Sign out of the HR Portal">
+                  <LogOut size={15} />
+                  <span>Sign out</span>
                 </button>
               </div>
             )}
@@ -740,6 +802,13 @@ export default function App() {
                 onSave={handleEmployeeSubmit}
               />
             )
+          ) : !hrUnlocked ? (
+            <HrLogin
+              mode={!scriptUrl && !localPasswordSet ? 'create' : 'signin'}
+              sheetConnected={Boolean(scriptUrl)}
+              onSignIn={handleSignIn}
+              onCreatePassword={handleCreateLocalPassword}
+            />
           ) : hrView === 'list' ? (
             <EmployeeDirectory
               records={records}
@@ -777,23 +846,27 @@ export default function App() {
         </main>
       </div>
 
-      <HrAuthModal
-        isOpen={hrAuthOpen}
-        onClose={() => setHrAuthOpen(false)}
-        sheetConnected={Boolean(scriptUrl)}
-        onUnlock={handleHrUnlock}
-      />
-
       <GoogleSheetsModal
         isOpen={sheetModalOpen}
         scriptUrl={scriptUrl}
         localCount={localUnsyncedCount}
-        hasHrPasscode={Boolean(hrPasscode)}
+        hasSheetSession={Boolean(hrToken)}
         onClose={() => setSheetModalOpen(false)}
+        onChangePassword={() => {
+          setSheetModalOpen(false);
+          setChangePasswordOpen(true);
+        }}
         onSaveConfig={handleSaveConfig}
         onTestAndSync={handleTestAndSync}
         onInitHeaders={handleInitHeaders}
         onPushLocalToSheet={handlePushLocalToSheet}
+      />
+
+      <ChangePasswordModal
+        isOpen={changePasswordOpen}
+        sheetConnected={Boolean(scriptUrl)}
+        onClose={() => setChangePasswordOpen(false)}
+        onChangePassword={handleChangePassword}
       />
 
       <PrintView record={printRecord} />

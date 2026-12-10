@@ -8,7 +8,7 @@ import {
   Pencil,
   Trash2,
   FileSpreadsheet,
-  Upload,
+  Download,
   CheckCircle2,
   AlertCircle,
   Users,
@@ -232,7 +232,7 @@ export default function EmployeeDirectory({
                 Add First Employee
               </button>
               <button type="button" className="btn btn-secondary" onClick={onImportClick}>
-                <Upload size={16} />
+                <Download size={16} />
                 Import Excel / CSV
               </button>
               {!isConnected && (

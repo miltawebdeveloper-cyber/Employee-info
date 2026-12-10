@@ -1370,27 +1370,6 @@ textarea {
   color: var(--text-muted);
 }
 
-.hr-passcode-field {
-  flex: 1;
-  min-width: 180px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.hr-passcode-field label {
-  font-size: 12px;
-  font-weight: 600;
-  color: #334155;
-}
-
-.hr-passcode-field input {
-  padding: 6px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  background: var(--surface);
-}
-
 /* A4 page; the print view is laid out at the desktop form width and scaled to fit */
 @page {
   size: A4;
@@ -1762,4 +1741,48 @@ textarea {
   .sticky-actions {
     justify-content: flex-end;
   }
+}
+
+/* HR sign-in: the main page until HR signs in */
+.hr-login {
+  display: flex;
+  justify-content: center;
+  padding: 48px 0 24px;
+}
+
+.hr-login-card {
+  width: 100%;
+  max-width: 440px;
+  overflow: hidden;
+}
+
+.hr-login-header {
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hr-login-header h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.hr-login-header p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.hr-login-body {
+  padding: 20px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hr-login-submit {
+  width: 100%;
+  padding: 10px 14px;
 }
