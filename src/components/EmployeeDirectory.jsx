@@ -148,7 +148,7 @@ export default function EmployeeDirectory({
           </div>
         </div>
 
-        <div className="stat-card">
+        <div className="stat-card hide-sm">
           <div className="stat-icon stat-icon-slate">
             <FileSpreadsheet size={18} />
           </div>
@@ -307,13 +307,13 @@ export default function EmployeeDirectory({
                                 {flag.incomplete && (
                                   <span className="pill pill-amber" title={issueText}>
                                     <AlertTriangle size={12} />
-                                    Incomplete
+                                    <span className="flag-text">Incomplete</span>
                                   </span>
                                 )}
                                 {flag.duplicates.length > 0 && (
                                   <span className="pill pill-amber" title={flag.duplicates.join('\n')}>
                                     <Users size={12} />
-                                    Possible duplicate
+                                    <span className="flag-text">Possible duplicate</span>
                                   </span>
                                 )}
                               </div>
@@ -325,7 +325,7 @@ export default function EmployeeDirectory({
                         <div className="cell-value">
                           <div className="cell-main">
                             {rec.email ? (
-                              <a className="contact-link" href={`mailto:${rec.email}`}>
+                              <a className="contact-link" href={`mailto:${rec.email}`} title={rec.email}>
                                 {rec.email}
                               </a>
                             ) : (
