@@ -1386,6 +1386,39 @@ textarea {
   border: 1px solid #a7f3d0;
 }
 
+.alert-info {
+  background: var(--primary-soft);
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+}
+
+/* "We restored the details you entered earlier" at the top of a form */
+.draft-restored {
+  flex-wrap: wrap;
+}
+
+.draft-restored > svg {
+  flex-shrink: 0;
+}
+
+.draft-restored > span {
+  flex: 1 1 220px;
+}
+
+.draft-restored .btn {
+  flex-shrink: 0;
+}
+
+/* "Draft saved on this device · 3:42 pm" under the form's progress bar */
+.draft-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+  font-size: 11.5px;
+  color: var(--success);
+}
+
 .toast {
   position: fixed;
   right: max(20px, env(safe-area-inset-right, 0px));

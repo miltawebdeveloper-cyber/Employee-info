@@ -27,6 +27,7 @@ import { exportToCsv, exportToExcel, parseSpreadsheetFile } from './services/exc
 import { downloadEmployeePdf } from './services/pdfService';
 import { storedFields, validateFields } from './data/validation';
 import { hasLocalPassword, setLocalPassword, verifyLocalPassword } from './services/hrPassword';
+import { clearDraft } from './services/formDraft';
 import {
   changeSheetPassword,
   createSheetEmployee,
@@ -202,6 +203,16 @@ export default function App() {
     };
   }, [moreMenuOpen]);
 
+  // Signing out means HR is done on this device: an unsaved Add Employee draft goes too. Done once
+  // the sign-out has closed the form (a closing form saves its last changes to the draft first).
+  const dropHrDraftRef = useRef(false);
+  useEffect(() => {
+    if (!hrUnlocked && dropHrDraftRef.current) {
+      dropHrDraftRef.current = false;
+      clearDraft('hr-new');
+    }
+  }, [hrUnlocked]);
+
   // Back to the sign-in page, dropping employee data loaded from the sheet (this browser's own records stay)
   const endHrSession = useCallback(() => {
     clearHrSession();
@@ -344,6 +355,7 @@ export default function App() {
       signOutOfSheet(scriptUrl, hrToken).catch(() => {});
     }
     endHrSession();
+    dropHrDraftRef.current = true;
     showToast('You have signed out.');
   };
 
@@ -460,7 +472,8 @@ export default function App() {
     }
   };
 
-  // Employee self-service submission (never reads/exposes other employee rows)
+  // Employee self-service submission (never reads/exposes other employee rows).
+  // Returns whether it was saved, so the form knows its draft can go.
   const handleEmployeeSubmit = async (cleanedData, andPrint) => {
     setSaving(true);
     try {
@@ -495,14 +508,16 @@ export default function App() {
       if (andPrint) {
         handlePrint(newRecord);
       }
+      return true;
     } catch (err) {
       showToast(err.message || 'Submission failed. Please try again.', 'error');
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
-  // HR create / update
+  // HR create / update. Returns whether it was saved (see handleEmployeeSubmit).
   const handleHrSaveRecord = async (cleanedData, andPrint) => {
     setSaving(true);
     try {
@@ -548,8 +563,10 @@ export default function App() {
       if (andPrint) {
         handlePrint(savedRecord);
       }
+      return true;
     } catch (err) {
       showToast(sheetErrorMessage(err, 'Could not save employee record.'), 'error');
+      return false;
     } finally {
       setSaving(false);
     }

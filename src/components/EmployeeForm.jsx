@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CopyCheck,
@@ -7,6 +7,8 @@ import {
   Send,
   RotateCcw,
   AlertCircle,
+  History,
+  Check,
 } from 'lucide-react';
 import {
   DECLARATION_TEXT,
@@ -14,6 +16,7 @@ import {
   createEmptyEmployee,
 } from '../data/employeeSchema';
 import { validateFields } from '../data/validation';
+import { clearDraft, formatDraftTime, loadDraft, saveDraft } from '../services/formDraft';
 
 export default function EmployeeForm({
   mode = 'employee', // 'employee' | 'hr'
@@ -61,9 +64,17 @@ export default function EmployeeForm({
     [visibleSections]
   );
 
+  // New forms (the employee form, HR's Add Employee) keep a draft in this browser, so nothing
+  // typed is lost when someone leaves the tab, closes it or comes back later. Edits of a saved
+  // record don't: the record itself is in the sheet.
+  const draftKind = isEdit ? null : isEmployeeMode ? 'employee' : 'hr-new';
+  const [restoredDraft, setRestoredDraft] = useState(() => (draftKind ? loadDraft(draftKind) : null));
+  const [draftSavedAt, setDraftSavedAt] = useState(() => restoredDraft?.savedAt || null);
+
   const [formData, setFormData] = useState(() => ({
     ...createEmptyEmployee(),
     ...(initialRecord || {}),
+    ...(restoredDraft?.data || {}),
   }));
   const [activeSection, setActiveSection] = useState(visibleSections[0].id);
   const navRefs = useRef({});
@@ -149,20 +160,76 @@ export default function EmployeeForm({
     setFormData((prev) => ({ ...prev, [key]: value }));
   };
 
+  // ---- Draft autosave ----
+  const latestDataRef = useRef(formData);
+  const unsavedRef = useRef(false); // typed since the last draft save
+  const submittedRef = useRef(false); // saved for real: no more drafts from this form
+  const mountedRef = useRef(true);
+
+  const saveDraftNow = useCallback(() => {
+    if (!draftKind || submittedRef.current || !unsavedRef.current) return;
+    unsavedRef.current = false;
+    const savedAt = saveDraft(draftKind, latestDataRef.current);
+    if (mountedRef.current) setDraftSavedAt(savedAt);
+  }, [draftKind]);
+
+  // Saves a moment after typing stops
+  const firstRenderRef = useRef(true);
+  useEffect(() => {
+    latestDataRef.current = formData;
+    if (firstRenderRef.current) {
+      firstRenderRef.current = false;
+      return undefined;
+    }
+    if (!draftKind) return undefined;
+    unsavedRef.current = true;
+    const timer = setTimeout(saveDraftNow, 700);
+    return () => clearTimeout(timer);
+  }, [formData, draftKind, saveDraftNow]);
+
+  // ...and straight away when the tab is hidden (switching tabs or apps, locking the phone),
+  // the page is closed, or the form is left for another screen of the app
+  useEffect(() => {
+    if (!draftKind) return undefined;
+    mountedRef.current = true;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') saveDraftNow();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', saveDraftNow);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', saveDraftNow);
+      mountedRef.current = false;
+      saveDraftNow();
+    };
+  }, [draftKind, saveDraftNow]);
+
+  // Empties the form and deletes its draft
+  const resetForm = () => {
+    if (draftKind) clearDraft(draftKind);
+    unsavedRef.current = false;
+    setDraftSavedAt(null);
+    setRestoredDraft(null);
+    setFormData(createEmptyEmployee());
+    setShowErrors(false);
+    setTouched({});
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDiscardDraft = () => {
+    if (window.confirm('Discard the saved draft and start with an empty form?')) resetForm();
+  };
+
   const copyPresentToPermanent = () => {
     setFormData((prev) => ({ ...prev, permAddr: prev.presAddr }));
   };
 
   const handleReset = () => {
-    if (window.confirm('Clear all entered fields on this form?')) {
-      setFormData(createEmptyEmployee());
-      setShowErrors(false);
-      setTouched({});
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+    if (window.confirm('Clear all entered fields on this form?')) resetForm();
   };
 
-  const handleSubmit = (andPrint = false) => {
+  const handleSubmit = async (andPrint = false) => {
     const errors = validateFields(formData, fieldList);
     const firstInvalid = visibleFields.find(({ field }) => errors[field.key]);
     if (firstInvalid) {
@@ -185,7 +252,12 @@ export default function EmployeeForm({
       }
     }
 
-    onSave(cleaned, andPrint);
+    // onSave reports whether the record was saved; only then is the draft no longer needed
+    const saved = await onSave(cleaned, andPrint);
+    if (saved && draftKind) {
+      submittedRef.current = true;
+      clearDraft(draftKind);
+    }
   };
 
   const scrollToSection = (sectionId) => {
@@ -298,6 +370,12 @@ export default function EmployeeForm({
               style={{ width: `${sectionProgress.percent}%` }}
             />
           </div>
+          {draftKind && draftSavedAt && (
+            <div className="draft-status" role="status">
+              <Check size={13} />
+              Draft saved on this device · {formatDraftTime(draftSavedAt)}
+            </div>
+          )}
         </div>
       </div>
 
@@ -338,6 +416,19 @@ export default function EmployeeForm({
             handleSubmit(false);
           }}
         >
+          {restoredDraft && (
+            <div className="alert alert-info draft-restored">
+              <History size={16} />
+              <span>
+                We restored the details you entered earlier ({formatDraftTime(restoredDraft.savedAt)}). Carry on
+                where you left off.
+              </span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleDiscardDraft}>
+                Start over
+              </button>
+            </div>
+          )}
+
           {error && (
             <div className="alert alert-error">
               <AlertCircle size={16} />
