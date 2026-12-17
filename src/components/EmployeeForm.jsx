@@ -66,10 +66,50 @@ export default function EmployeeForm({
     ...(initialRecord || {}),
   }));
   const [activeSection, setActiveSection] = useState(visibleSections[0].id);
+  const navRefs = useRef({});
   // All errors appear after the first submit attempt, then update as fields are filled in
   const [showErrors, setShowErrors] = useState(false);
   // Before that, a badly formatted value is flagged as soon as its field is left
   const [touched, setTouched] = useState({});
+
+  // Scroll-spy: highlight whichever section is currently in view as the user scrolls
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length > 0) {
+          const id = visible[0].target.id.replace(/^section-/, '');
+          setActiveSection(id);
+        }
+      },
+      { rootMargin: '-18% 0px -62% 0px', threshold: 0.05 }
+    );
+
+    visibleSections.forEach((sec) => {
+      const el = document.getElementById(`section-${sec.id}`);
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, [visibleSections]);
+
+  // Keep active horizontal pill visible on mobile/tablet when scrolling
+  useEffect(() => {
+    if (window.innerWidth > 900) return;
+    const btn = navRefs.current[activeSection];
+    if (btn && btn.parentElement) {
+      const nav = btn.parentElement;
+      const targetLeft = btn.offsetLeft - nav.clientWidth / 2 + btn.clientWidth / 2;
+      nav.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+    }
+  }, [activeSection]);
+
+  const sectionHasData = (sec) => {
+    const fields = sec.fields ? sec.fields : sec.groups.flatMap((g) => g.fields);
+    return fields.some((f) => String(formData[f.key] || '').trim() !== '');
+  };
 
   const fieldList = useMemo(() => visibleFields.map((f) => f.field), [visibleFields]);
   const fieldErrors = useMemo(() => {
@@ -266,19 +306,26 @@ export default function EmployeeForm({
           <div className="sidebar-card">
             <div className="sidebar-title">Sections</div>
             <nav className="section-nav">
-              {visibleSections.map((sec, idx) => (
-                <button
-                  key={sec.id}
-                  type="button"
-                  className={`section-nav-item ${activeSection === sec.id ? 'active' : ''} ${
-                    sectionHasError(sec.id) ? 'has-error' : ''
-                  }`}
-                  onClick={() => scrollToSection(sec.id)}
-                >
-                  <span className="nav-step">{idx + 1}</span>
-                  <span className="nav-label">{sec.title}</span>
-                </button>
-              ))}
+              {visibleSections.map((sec, idx) => {
+                const hasError = sectionHasError(sec.id);
+                const filled = !hasError && sectionHasData(sec);
+                return (
+                  <button
+                    key={sec.id}
+                    ref={(el) => {
+                      navRefs.current[sec.id] = el;
+                    }}
+                    type="button"
+                    className={`section-nav-item ${activeSection === sec.id ? 'active' : ''} ${
+                      hasError ? 'has-error' : ''
+                    } ${filled ? 'is-filled' : ''}`}
+                    onClick={() => scrollToSection(sec.id)}
+                  >
+                    <span className="nav-step">{filled ? '✓' : idx + 1}</span>
+                    <span className="nav-label">{sec.title}</span>
+                  </button>
+                );
+              })}
             </nav>
           </div>
         </aside>

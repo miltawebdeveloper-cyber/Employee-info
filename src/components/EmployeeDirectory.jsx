@@ -169,7 +169,7 @@ export default function EmployeeDirectory({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by name, email, phone, PAN, Aadhaar, or employee ID..."
+              placeholder="Search name, phone, PAN, ID..."
               aria-label="Search employees"
             />
             {query && (
@@ -264,15 +264,17 @@ export default function EmployeeDirectory({
               </thead>
               <tbody>
                 {filtered.map((rec) => {
-                  const roleSummary =
-                    [rec.hrTitle || rec.c1Des, rec.hrDept || rec.c1Co].filter(Boolean).join(' · ') ||
-                    '—';
-                  const idSummary = [
-                    rec.pan ? `PAN: ${rec.pan}` : '',
-                    rec.aadhaar ? `Aadhaar: ${rec.aadhaar}` : '',
+                  const primaryRole = rec.hrTitle || rec.c1Des || rec.hrDept || rec.c1Co || '—';
+                  const secondaryRole = [
+                    rec.hrTitle || rec.c1Des ? (rec.hrDept || rec.c1Co) : '',
+                    rec.hrStatus,
                   ]
                     .filter(Boolean)
                     .join(' · ');
+                  const idLines = [
+                    rec.pan ? `PAN: ${rec.pan}` : '',
+                    rec.aadhaar ? `Aadhaar: ${rec.aadhaar}` : '',
+                  ].filter(Boolean);
                   const flag = flags.get(rec._id);
                   const issueText = [
                     flag?.missing.length ? `Missing: ${flag.missing.join(', ')}` : '',
@@ -282,8 +284,15 @@ export default function EmployeeDirectory({
                     .join('\n');
 
                   return (
-                    <tr key={rec._id}>
-                      <td>
+                    <tr
+                      key={rec._id}
+                      className="emp-row-clickable"
+                      onClick={(e) => {
+                        if (e.target.closest('button, a')) return;
+                        onEdit(rec);
+                      }}
+                    >
+                      <td className="td-employee">
                         <div className="emp-name-cell">
                           <div className="avatar">
                             {(rec.name || '?').trim().charAt(0).toUpperCase()}
@@ -312,36 +321,68 @@ export default function EmployeeDirectory({
                           </div>
                         </div>
                       </td>
-                      <td>
-                        <div className="cell-main">{rec.email || '—'}</div>
-                        <div className="cell-sub">{rec.ph1 || rec.ph2 || 'No phone'}</div>
-                      </td>
-                      <td>
-                        <div className="cell-main">{idSummary || '—'}</div>
-                        <div className="cell-sub">
-                          {rec.pf ? `PF/UAN: ${rec.pf}` : rec.esic ? `ESIC: ${rec.esic}` : ''}
+                      <td data-label="Contact">
+                        <div className="cell-value">
+                          <div className="cell-main">
+                            {rec.email ? (
+                              <a className="contact-link" href={`mailto:${rec.email}`}>
+                                {rec.email}
+                              </a>
+                            ) : (
+                              '—'
+                            )}
+                          </div>
+                          <div className="cell-sub">
+                            {rec.ph1 || rec.ph2 ? (
+                              <a className="contact-link" href={`tel:${rec.ph1 || rec.ph2}`}>
+                                {rec.ph1 || rec.ph2}
+                              </a>
+                            ) : (
+                              'No phone'
+                            )}
+                          </div>
                         </div>
                       </td>
-                      <td>
-                        <div className="cell-main">{roleSummary}</div>
-                        <div className="cell-sub">{rec.hrStatus || ''}</div>
+                      <td data-label="IDs">
+                        <div className="cell-value">
+                          {idLines.length > 0 ? (
+                            idLines.map((line) => (
+                              <div key={line} className="cell-main cell-nowrap">
+                                {line}
+                              </div>
+                            ))
+                          ) : (
+                            <div className="cell-main">—</div>
+                          )}
+                          <div className="cell-sub">
+                            {rec.pf ? `PF/UAN: ${rec.pf}` : rec.esic ? `ESIC: ${rec.esic}` : ''}
+                          </div>
+                        </div>
                       </td>
-                      <td>
-                        {rec.consent === 'Yes' ? (
-                          <span className="pill pill-green">
-                            <CheckCircle2 size={13} />
-                            Agreed
-                          </span>
-                        ) : rec.consent === 'No' ? (
-                          <span className="pill pill-red">
-                            <AlertCircle size={13} />
-                            Declined
-                          </span>
-                        ) : (
-                          <span className="pill pill-neutral">Pending</span>
-                        )}
+                      <td data-label="Role">
+                        <div className="cell-value">
+                          <div className="cell-main">{primaryRole}</div>
+                          {secondaryRole && <div className="cell-sub">{secondaryRole}</div>}
+                        </div>
                       </td>
-                      <td>
+                      <td data-label="Consent">
+                        <div className="cell-value">
+                          {rec.consent === 'Yes' ? (
+                            <span className="pill pill-green">
+                              <CheckCircle2 size={13} />
+                              Agreed
+                            </span>
+                          ) : rec.consent === 'No' ? (
+                            <span className="pill pill-red">
+                              <AlertCircle size={13} />
+                              Declined
+                            </span>
+                          ) : (
+                            <span className="pill pill-neutral">Pending</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="td-actions">
                         <div className="row-actions">
                           <button
                             type="button"
@@ -351,6 +392,7 @@ export default function EmployeeDirectory({
                             aria-label="Print employee form"
                           >
                             <Printer size={15} />
+                            <span className="action-btn-label">Print</span>
                           </button>
                           <button
                             type="button"
@@ -365,6 +407,7 @@ export default function EmployeeDirectory({
                             ) : (
                               <FileDown size={15} />
                             )}
+                            <span className="action-btn-label">PDF</span>
                           </button>
                           <button
                             type="button"
@@ -374,6 +417,7 @@ export default function EmployeeDirectory({
                             aria-label="Edit employee"
                           >
                             <Pencil size={15} />
+                            <span className="action-btn-label">Edit</span>
                           </button>
                           <button
                             type="button"
@@ -384,6 +428,7 @@ export default function EmployeeDirectory({
                             aria-label="Delete employee"
                           >
                             <Trash2 size={15} />
+                            <span className="action-btn-label">Delete</span>
                           </button>
                         </div>
                       </td>

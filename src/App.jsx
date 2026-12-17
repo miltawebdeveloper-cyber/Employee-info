@@ -14,6 +14,7 @@ import {
   ClipboardList,
   Link2,
   Check,
+  Menu,
 } from 'lucide-react';
 import EmployeeDirectory from './components/EmployeeDirectory';
 import EmployeeForm from './components/EmployeeForm';
@@ -130,6 +131,8 @@ export default function App() {
   const [sheetModalOpen, setSheetModalOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  // Phones: the HR actions sit in one "More" menu so the top bar stays a single row
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [copiedEmpLink, setCopiedEmpLink] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -137,6 +140,7 @@ export default function App() {
 
   const fileInputRef = useRef(null);
   const exportMenuRef = useRef(null);
+  const moreMenuRef = useRef(null);
   const topbarRef = useRef(null);
 
   // Share the top bar's height (it can wrap on narrow screens) so pinned content sits right below it
@@ -167,10 +171,36 @@ export default function App() {
       if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
         setExportMenuOpen(false);
       }
+      if (
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(e.target) &&
+        !e.target.closest?.('.hr-drawer-toggle')
+      ) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const handleEscape = (e) => {
+      if (e.key === 'Escape') {
+        setExportMenuOpen(false);
+        setMoreMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [moreMenuOpen]);
 
   // Back to the sign-in page, dropping employee data loaded from the sheet (this browser's own records stay)
   const endHrSession = useCallback(() => {
@@ -344,6 +374,20 @@ export default function App() {
     } catch {
       showToast(`Employee link: ${url}`);
     }
+  };
+
+  const handleExportExcel = () => {
+    exportToExcel(records, includeExtended).catch((err) =>
+      showToast(err.message || 'Could not create the Excel file.', 'error')
+    );
+  };
+
+  const handleExportCsv = () => exportToCsv(records, includeExtended);
+
+  // Runs a "More" menu action and closes the menu
+  const fromMoreMenu = (action) => () => {
+    setMoreMenuOpen(false);
+    action();
   };
 
   const handleSaveConfig = (newUrl) => {
@@ -658,56 +702,61 @@ export default function App() {
               <div className="topbar-actions">
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="btn btn-secondary topbar-secondary"
                   onClick={handleOpenEmployeeForm}
-                  title="Employee Form"
+                  title="Open Employee Form"
                   aria-label="Employee Form"
                 >
                   <ClipboardList size={15} />
+                  <span className="btn-label-lg">Form</span>
                 </button>
 
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="btn btn-secondary topbar-secondary"
                   onClick={handleCopyEmployeeLink}
-                  title={copiedEmpLink ? 'Link copied' : 'Share Form (copy employee form link)'}
+                  title={copiedEmpLink ? 'Link copied' : 'Copy shareable employee form link'}
                   aria-label={copiedEmpLink ? 'Link copied' : 'Share Form'}
                 >
                   {copiedEmpLink ? <Check size={15} /> : <Link2 size={15} />}
+                  <span className="btn-label-lg">{copiedEmpLink ? 'Copied' : 'Share'}</span>
                 </button>
 
                 {scriptUrl && (
                   <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="btn btn-secondary topbar-secondary"
                     disabled={syncing}
                     onClick={() => syncFromSheet(scriptUrl, includeExtended, false)}
                     title="Sync from Google Sheet"
                     aria-label="Sync from Google Sheet"
                   >
                     <RefreshCw size={15} className={syncing ? 'spin' : ''} />
+                    <span className="btn-label-lg">Sync</span>
                   </button>
                 )}
 
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="btn btn-secondary topbar-secondary"
                   onClick={() => setSheetModalOpen(true)}
                   title="Google Sheet settings"
                   aria-label="Google Sheet settings"
                 >
                   <FileSpreadsheet size={15} />
+                  <span className="btn-label-lg">Sheet</span>
                 </button>
 
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="btn btn-secondary topbar-secondary"
                   disabled={syncing}
                   onClick={() => fileInputRef.current?.click()}
                   title="Import Excel / CSV"
                   aria-label="Import Excel / CSV"
                 >
-                  <Download size={15} />
+                  <Upload size={15} />
+                  <span className="btn-label-lg">Import</span>
                 </button>
                 <input
                   ref={fileInputRef}
@@ -718,15 +767,16 @@ export default function App() {
                 />
 
                 {records.length > 0 && (
-                  <div className="dropdown" ref={exportMenuRef}>
+                  <div className="dropdown topbar-secondary" ref={exportMenuRef}>
                     <button
                       type="button"
                       className="btn btn-secondary"
                       onClick={() => setExportMenuOpen((o) => !o)}
-                      title="Export"
+                      title="Export Excel or CSV"
                       aria-label="Export"
                     >
-                      <Upload size={15} />
+                      <Download size={15} />
+                      <span className="btn-label-lg">Export</span>
                       <ChevronDown size={14} />
                     </button>
                     {exportMenuOpen && (
@@ -734,9 +784,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            exportToExcel(records, includeExtended).catch((err) =>
-                              showToast(err.message || 'Could not create the Excel file.', 'error')
-                            );
+                            handleExportExcel();
                             setExportMenuOpen(false);
                           }}
                         >
@@ -745,7 +793,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            exportToCsv(records, includeExtended);
+                            handleExportCsv();
                             setExportMenuOpen(false);
                           }}
                         >
@@ -769,17 +817,158 @@ export default function App() {
                     aria-label="Add Employee"
                   >
                     <UserPlus size={16} />
+                    <span className="hide-xs">Add Employee</span>
                   </button>
                 )}
 
-                <button type="button" className="btn btn-secondary" onClick={handleSignOut} title="Sign out of the HR Portal">
+                <button
+                  type="button"
+                  className="btn btn-secondary topbar-secondary"
+                  onClick={handleSignOut}
+                  title="Sign out of the HR Portal"
+                >
                   <LogOut size={15} />
                   <span>Sign out</span>
                 </button>
+
+                {/* Phones & small tablets: opens the HR navigation sidebar drawer */}
+                <div className="topbar-more">
+                  <button
+                    type="button"
+                    className="btn btn-secondary hr-drawer-toggle"
+                    onClick={() => setMoreMenuOpen((o) => !o)}
+                    title="Open navigation menu"
+                    aria-label="Open navigation menu"
+                    aria-controls="hr-mobile-drawer"
+                    aria-expanded={moreMenuOpen}
+                  >
+                    <Menu size={18} />
+                  </button>
+                </div>
               </div>
             )}
           </div>
         </header>
+
+        {hrActive && moreMenuOpen && (
+          <div className="hr-drawer-backdrop" aria-hidden={!moreMenuOpen}>
+            <aside
+              id="hr-mobile-drawer"
+              ref={moreMenuRef}
+              className="hr-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="HR Portal navigation"
+            >
+              <div className="hr-drawer-header">
+                <div className="hr-drawer-brand">
+                  <div className="brand-mark">EI</div>
+                  <div>
+                    <div className="hr-drawer-title">HR Portal</div>
+                    <div className={`hr-drawer-status ${scriptUrl ? 'connected' : 'local'}`}>
+                      {scriptUrl ? <CheckCircle2 size={12} /> : <HardDrive size={12} />}
+                      <span>{scriptUrl ? 'Google Sheets Connected' : 'Local Storage'}</span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-close"
+                  onClick={() => setMoreMenuOpen(false)}
+                  aria-label="Close navigation menu"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <nav className="hr-drawer-body">
+                <div className="hr-drawer-group">
+                  <div className="hr-drawer-group-label">Navigation</div>
+                  <button
+                    type="button"
+                    className={hrView === 'list' ? 'active' : undefined}
+                    onClick={fromMoreMenu(() => {
+                      setHrView('list');
+                      setEditingRecord(null);
+                    })}
+                  >
+                    <ShieldCheck size={16} />
+                    <span>Employee Directory</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={hrView === 'form' && !editingRecord ? 'active' : undefined}
+                    onClick={fromMoreMenu(() => {
+                      setEditingRecord(null);
+                      setHrView('form');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    })}
+                  >
+                    <UserPlus size={16} />
+                    <span>Add Employee</span>
+                  </button>
+                  <button type="button" onClick={fromMoreMenu(handleOpenEmployeeForm)}>
+                    <ClipboardList size={16} />
+                    <span>Employee Form</span>
+                  </button>
+                  <button type="button" onClick={fromMoreMenu(handleCopyEmployeeLink)}>
+                    {copiedEmpLink ? <Check size={16} /> : <Link2 size={16} />}
+                    <span>{copiedEmpLink ? 'Form Link Copied' : 'Copy Form Link'}</span>
+                  </button>
+                </div>
+
+                <div className="hr-drawer-group">
+                  <div className="hr-drawer-group-label">Google Sheets &amp; Data</div>
+                  {scriptUrl && (
+                    <button
+                      type="button"
+                      disabled={syncing}
+                      onClick={fromMoreMenu(() => syncFromSheet(scriptUrl, includeExtended, false))}
+                    >
+                      <RefreshCw size={16} className={syncing ? 'spin' : undefined} />
+                      <span>{syncing ? 'Syncing Sheet…' : 'Sync Google Sheet'}</span>
+                    </button>
+                  )}
+                  <button type="button" onClick={fromMoreMenu(() => setSheetModalOpen(true))}>
+                    <FileSpreadsheet size={16} />
+                    <span>Google Sheet Settings</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={syncing}
+                    onClick={fromMoreMenu(() => fileInputRef.current?.click())}
+                  >
+                    <Upload size={16} />
+                    <span>Import Excel / CSV</span>
+                  </button>
+                  {records.length > 0 && (
+                    <>
+                      <button type="button" onClick={fromMoreMenu(handleExportExcel)}>
+                        <Download size={16} />
+                        <span>Export Excel (.xlsx)</span>
+                      </button>
+                      <button type="button" onClick={fromMoreMenu(handleExportCsv)}>
+                        <Download size={16} />
+                        <span>Export CSV (.csv)</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </nav>
+
+              <div className="hr-drawer-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary hr-drawer-signout"
+                  onClick={fromMoreMenu(handleSignOut)}
+                >
+                  <LogOut size={16} />
+                  <span>Sign out</span>
+                </button>
+              </div>
+            </aside>
+          </div>
+        )}
 
         <main className="main-content">
           {portalMode === 'employee' ? (

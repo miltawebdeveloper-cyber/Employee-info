@@ -26,6 +26,11 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -52,15 +57,16 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 30;
+  padding-top: env(safe-area-inset-top, 0px);
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
 
 .topbar-inner {
-  max-width: 1220px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 12px 20px;
+  padding: 12px max(20px, env(safe-area-inset-right, 0px)) 12px max(20px, env(safe-area-inset-left, 0px));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -73,6 +79,12 @@ textarea {
   align-items: center;
   gap: 12px;
   cursor: pointer;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.brand > div:last-child {
+  min-width: 0;
 }
 
 .brand-mark {
@@ -95,6 +107,10 @@ textarea {
   font-weight: 700;
   line-height: 1.25;
   color: var(--text);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
 }
 
 .connection-pill {
@@ -108,6 +124,8 @@ textarea {
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
+  max-width: 100%;
+  text-align: left;
 }
 
 .connection-pill.connected {
@@ -220,11 +238,192 @@ textarea {
   background: var(--surface-subtle);
 }
 
+.dropdown-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+
+/* Phones & small tablets: holds the HR navigation sidebar drawer toggle */
+.topbar-more {
+  display: none;
+}
+
+/* Slide-over HR navigation sidebar drawer */
+.hr-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  display: flex;
+  justify-content: flex-end;
+  animation: fadeIn 0.16s ease-out;
+}
+
+.hr-drawer {
+  width: min(300px, 86vw);
+  height: 100dvh;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  animation: slideInRight 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hr-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.hr-drawer-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hr-drawer-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.hr-drawer-status {
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.hr-drawer-status.connected {
+  color: var(--success);
+}
+
+.hr-drawer-status.local {
+  color: var(--amber);
+}
+
+.hr-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.hr-drawer-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hr-drawer-group-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  padding: 0 10px 6px;
+}
+
+.hr-drawer-group button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.hr-drawer-group button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hr-drawer-group button svg {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.hr-drawer-group button:hover:not(:disabled) {
+  background: var(--surface-subtle);
+}
+
+.hr-drawer-group button.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.hr-drawer-group button.active svg {
+  color: var(--primary);
+}
+
+.hr-drawer-group button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.hr-drawer-footer {
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  flex-shrink: 0;
+}
+
+.hr-drawer-signout {
+  width: 100%;
+  min-height: 42px;
+  justify-content: center;
+  color: var(--danger);
+  border-color: #fecaca;
+  background: var(--surface);
+}
+
+.hr-drawer-signout:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: #fca5a5;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideInRight {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
 /* Layout */
 .main-content {
-  max-width: 1220px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 24px 20px 64px;
+  padding: 24px max(20px, env(safe-area-inset-right, 0px)) 64px max(20px, env(safe-area-inset-left, 0px));
 }
 
 .card {
@@ -319,9 +518,9 @@ textarea {
 
 .search-box {
   position: relative;
-  flex: 1;
-  min-width: 240px;
-  max-width: 460px;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 520px;
 }
 
 .search-box input {
@@ -389,9 +588,22 @@ textarea {
 }
 
 .emp-table td {
-  padding: 13px 16px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
+}
+
+.emp-table td.td-employee {
+  min-width: 195px;
+}
+
+.emp-row-clickable {
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.cell-nowrap {
+  white-space: nowrap;
 }
 
 .emp-table tbody tr:hover {
@@ -439,6 +651,16 @@ textarea {
 .cell-main {
   font-size: 13.5px;
   color: var(--text);
+}
+
+.contact-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.contact-link:hover {
+  color: var(--primary);
+  text-decoration: underline;
 }
 
 .pill {
@@ -549,6 +771,20 @@ textarea {
   border-color: #fecaca;
 }
 
+.action-btn-label {
+  display: none;
+}
+
+.btn-label-lg {
+  display: inline;
+}
+
+@media (max-width: 1120px) {
+  .btn-label-lg {
+    display: none;
+  }
+}
+
 .empty-state {
   padding: 52px 24px;
   text-align: center;
@@ -625,7 +861,7 @@ textarea {
 
 .form-layout {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 240px minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
@@ -633,6 +869,7 @@ textarea {
 .form-sidebar {
   position: sticky;
   top: 84px;
+  min-width: 0;
 }
 
 /* HR Add / Edit form: back link, title and note stay pinned under the top bar while the
@@ -651,6 +888,10 @@ textarea {
   top: calc(var(--topbar-height, 64px) + var(--form-header-height, 0px) + 16px);
 }
 
+.form-page.has-pinned-header .sidebar-card {
+  max-height: calc(100dvh - var(--topbar-height, 64px) - var(--form-header-height, 0px) - 32px);
+}
+
 /* Jumping to a section stops below the pinned header, not behind it */
 .form-page.has-pinned-header .form-section-card {
   scroll-margin-top: calc(var(--topbar-height, 64px) + var(--form-header-height, 0px) + 16px);
@@ -662,6 +903,8 @@ textarea {
   border-radius: var(--radius);
   padding: 12px;
   box-shadow: var(--shadow-sm);
+  max-height: calc(100dvh - 110px);
+  overflow-y: auto;
 }
 
 .sidebar-title {
@@ -722,6 +965,12 @@ textarea {
   color: #fff;
 }
 
+.section-nav-item.is-filled:not(.active) .nav-step {
+  background: var(--success-soft);
+  color: var(--success);
+  font-weight: 700;
+}
+
 .form-main {
   display: flex;
   flex-direction: column;
@@ -770,7 +1019,7 @@ textarea {
 
 .fields-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 14px;
 }
 
@@ -912,7 +1161,7 @@ textarea {
 
 .sticky-form-bar {
   position: sticky;
-  bottom: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   z-index: 20;
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(8px);
@@ -951,7 +1200,8 @@ textarea {
   backdrop-filter: blur(2px);
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+    max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
   overflow-y: auto;
 }
 
@@ -1117,8 +1367,8 @@ textarea {
 
 .toast {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
+  right: max(20px, env(safe-area-inset-right, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   z-index: 80;
   display: flex;
   align-items: center;
@@ -1175,14 +1425,12 @@ textarea {
 /* Employee-first & HR Portal additions */
 .hr-mode-tag {
   display: inline-block;
-  margin-left: 8px;
   padding: 2px 8px;
   font-size: 11px;
   font-weight: 600;
   border-radius: 999px;
   background: var(--primary-soft);
   color: var(--primary);
-  vertical-align: middle;
 }
 
 .employee-sub-status {
@@ -1683,6 +1931,7 @@ textarea {
 
   .app-shell,
   .modal-backdrop,
+  .hr-drawer-backdrop,
   .pdf-capture-host,
   .toast {
     display: none !important;
@@ -1700,22 +1949,225 @@ textarea {
 /* Responsive */
 @media (max-width: 900px) {
   .form-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
   }
 
   .form-sidebar {
-    position: static;
+    position: sticky;
+    top: var(--topbar-height, 64px);
+    z-index: 22;
+    background: var(--bg);
+    padding: 4px 0 6px;
+  }
+
+  .form-page.has-pinned-header .form-sidebar {
+    top: var(--topbar-height, 64px);
+  }
+
+  .sidebar-card {
+    padding: 8px 10px;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .sidebar-title {
+    display: none;
   }
 
   .section-nav {
     flex-direction: row;
     overflow-x: auto;
-    padding-bottom: 4px;
+    gap: 6px;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .section-nav::-webkit-scrollbar {
+    display: none;
   }
 
   .section-nav-item {
     white-space: nowrap;
     width: auto;
+    flex-shrink: 0;
+    scroll-snap-align: start;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    padding: 7px 11px;
+    min-height: 38px;
+  }
+
+  .section-nav-item.active {
+    border-color: rgba(37, 99, 235, 0.35);
+  }
+
+  .form-section-card {
+    scroll-margin-top: calc(var(--topbar-height, 64px) + 68px);
+  }
+}
+
+/* Phones and tablets: 16px inputs stop iOS from zooming in when a field is tapped */
+@media (max-width: 768px), (pointer: coarse) {
+  .form-field input,
+  .form-field select,
+  .form-field textarea,
+  .search-box input {
+    font-size: 16px;
+  }
+
+  /* Bigger tap targets */
+  .flag-chip {
+    min-height: 36px;
+  }
+
+  .connection-pill {
+    min-height: 26px;
+  }
+}
+
+/* Up to small laptops the HR Directory table becomes one card per employee */
+@media (max-width: 1100px) {
+  .emp-table thead {
+    display: none;
+  }
+
+  .emp-table,
+  .emp-table tbody,
+  .emp-table tr,
+  .emp-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .emp-table tbody tr {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .emp-table tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .emp-table td,
+  .emp-table tbody tr:last-child td {
+    padding: 5px 0;
+    border-bottom: none;
+  }
+
+  .emp-table td.td-employee {
+    padding-top: 0;
+    padding-bottom: 10px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* Label on the left, value beside it */
+  .emp-table td[data-label] {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .emp-table td[data-label]::before {
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.35;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+
+  .emp-table td[data-label] .cell-value {
+    min-width: 0;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
+  .emp-table td[data-label] .contact-link {
+    overflow-wrap: anywhere;
+  }
+
+  .emp-table td.td-actions {
+    padding-top: 10px;
+    margin-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+
+  .row-actions {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    justify-content: stretch;
+  }
+
+  .row-actions .icon-btn {
+    justify-content: center;
+    min-height: 40px;
+    padding: 6px 8px;
+  }
+
+  .action-btn-label {
+    display: inline;
+    font-size: 12px;
+  }
+
+  .cell-nowrap {
+    white-space: normal;
+  }
+}
+
+/* Tablets: two employee cards per row */
+@media (min-width: 700px) and (max-width: 1100px) {
+  .emp-table tbody {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .emp-table tbody tr,
+  .emp-table tbody tr:last-child {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  /* Keeps the action buttons at the bottom of cards of different heights */
+  .emp-table td.td-actions {
+    margin-top: auto;
+  }
+}
+
+@media (max-width: 768px) {
+  .topbar-inner {
+    flex-wrap: nowrap;
+  }
+
+  .topbar-actions {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .topbar-actions .btn {
+    min-height: 40px;
+    min-width: 40px;
+    padding: 7px 11px;
+    justify-content: center;
+  }
+
+  .topbar-actions > .topbar-secondary {
+    display: none;
+  }
+
+  .topbar-more {
+    display: block;
   }
 }
 
@@ -1724,22 +2176,248 @@ textarea {
     display: none;
   }
 
-  .sign-row {
-    grid-template-columns: 1fr;
+  .topbar-inner {
+    padding: 10px 14px;
+    gap: 10px;
+  }
+
+  .brand h1 {
+    font-size: 15.5px;
+  }
+
+  .dropdown-menu {
+    max-width: calc(100vw - 28px);
+  }
+
+  .main-content {
+    padding: 16px 14px 40px;
+  }
+
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .stat-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .stat-card {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .stat-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .stat-label {
+    line-height: 1.3;
+  }
+
+  .directory-toolbar {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .search-box {
+    max-width: none;
+    flex: 1 1 100%;
+  }
+
+  .empty-state {
+    padding: 36px 16px;
+  }
+
+  .empty-actions {
+    flex-direction: column;
+  }
+
+  .empty-actions .btn {
+    width: 100%;
+    min-height: 42px;
+  }
+
+  .form-page-header {
+    gap: 12px;
+    margin-bottom: 14px;
   }
 
   /* On phones a pinned header would take too much of the screen */
   .form-page-header.is-pinned {
     position: static;
+    margin: 0 0 14px;
+    padding: 0 0 12px;
+  }
+
+  .form-page.has-pinned-header .form-section-card {
+    scroll-margin-top: calc(var(--topbar-height, 64px) + 12px);
+  }
+
+  .form-page-title {
+    font-size: 19px;
+  }
+
+  .progress-chip {
+    width: 100%;
+  }
+
+  .form-section-card {
+    padding: 16px 14px;
+  }
+
+  .section-header {
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+  }
+
+  .section-header .btn {
+    width: 100%;
+    min-height: 38px;
+  }
+
+  .sub-group {
+    padding: 12px;
+  }
+
+  .sign-row {
+    grid-template-columns: 1fr;
   }
 
   .sticky-form-bar {
+    bottom: 0;
+    margin: 0 -14px;
+    border-radius: 12px 12px 0 0;
+    border-left: 0;
+    border-right: 0;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .sticky-hint:not(:has(.text-danger)) {
+    display: none;
+  }
+
+  .sticky-hint {
+    font-size: 12.5px;
+  }
+
+  .sticky-actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    width: 100%;
+  }
+
+  .sticky-actions .btn {
+    width: 100%;
+    min-height: 44px;
+    padding-left: 12px;
+    padding-right: 12px;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  /* HR form: Cancel and Save & Print share a row, Save goes full width below */
+  .sticky-actions:has(> :nth-child(3)) {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .sticky-actions:has(> :nth-child(3)) .btn-primary {
+    grid-column: 1 / -1;
+  }
+
+  .success-wrap {
+    margin: 16px auto;
+  }
+
+  .success-card {
+    padding: 24px 16px;
+  }
+
+  .success-summary {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .success-actions {
+    flex-direction: column;
+  }
+
+  .success-actions .btn {
+    width: 100%;
+    min-height: 42px;
+  }
+
+  .modal-backdrop {
+    padding: max(10px, env(safe-area-inset-top, 0px)) 10px max(10px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .modal-card {
+    max-height: calc(100dvh - 20px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  .modal-header {
+    padding: 14px 16px;
+  }
+
+  .modal-body {
+    padding: 14px 16px;
+    gap: 14px;
+  }
+
+  .modal-footer {
+    padding: 12px 16px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .setup-steps-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .setup-code-btns {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .setup-code-btns .btn {
+    flex: 1 1 auto;
+  }
+
+  .modal-actions-grid {
+    flex-direction: column;
+  }
+
+  .modal-actions-grid .btn {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .hr-setting-row {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .sticky-actions {
-    justify-content: flex-end;
+  .hr-setting-row .btn {
+    width: 100%;
+    min-height: 38px;
+  }
+
+  .toast {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    justify-content: space-between;
+  }
+
+  .hr-login {
+    padding: 16px 0;
   }
 }
 
@@ -1785,4 +2463,74 @@ textarea {
 .hr-login-submit {
   width: 100%;
   padding: 10px 14px;
+}
+
+/* Small phones (iPhone SE and similar): more room for the title and card values */
+@media (max-width: 480px) {
+  .hide-xs {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .emp-table tbody tr {
+    padding: 12px 14px;
+  }
+
+  .emp-table td[data-label] {
+    grid-template-columns: 4.75rem minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .row-actions {
+    gap: 6px;
+  }
+
+  .row-actions .icon-btn {
+    padding: 6px 4px;
+    gap: 4px;
+  }
+
+  .action-btn-label {
+    font-size: 11.5px;
+  }
+}
+
+@media (max-width: 374px) {
+  .brand-mark {
+    display: none;
+  }
+}
+
+/* Phones held sideways (short screens): the top bar and form header scroll away with the page,
+   leaving room for the form */
+@media (max-height: 500px) {
+  .topbar {
+    position: static;
+  }
+
+  .form-sidebar {
+    position: static;
+  }
+
+  .form-page-header.is-pinned {
+    position: static;
+    margin: 0 0 16px;
+    padding: 0 0 12px;
+  }
+
+  .form-section-card,
+  .form-page.has-pinned-header .form-section-card {
+    scroll-margin-top: 12px;
+  }
+
+  .sticky-form-bar {
+    padding-top: 8px;
+    padding-bottom: 8px;
+    justify-content: flex-end;
+  }
+
+  .sticky-hint:not(:has(.text-danger)) {
+    display: none;
+  }
 }
