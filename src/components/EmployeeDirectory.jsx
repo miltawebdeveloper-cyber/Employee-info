@@ -71,6 +71,7 @@ export default function EmployeeDirectory({
   onDownload,
   downloadingId,
   onImportClick,
+  onDownloadTemplate,
   onOpenSheetSetup,
 }) {
   const [query, setQuery] = useState('');
@@ -234,6 +235,10 @@ export default function EmployeeDirectory({
               <button type="button" className="btn btn-secondary" onClick={onImportClick}>
                 <Download size={16} />
                 Import Excel / CSV
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={onDownloadTemplate}>
+                <FileDown size={16} />
+                Download Template
               </button>
               {!isConnected && (
                 <button type="button" className="btn btn-secondary" onClick={onOpenSheetSetup}>

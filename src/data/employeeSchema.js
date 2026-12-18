@@ -328,6 +328,9 @@ export function normalizeCellValue(val, key) {
     if (Number.isNaN(val.getTime())) return '';
     return toISODate(val);
   }
+  if (typeof val === 'number' && DATE_KEYS.has(key)) {
+    return excelSerialToISODate(val);
+  }
   const str = String(val).trim();
   if (!str) return '';
   if (DATE_KEYS.has(key)) {
@@ -338,6 +341,11 @@ export function normalizeCellValue(val, key) {
     }
   }
   return str;
+}
+
+// Excel stores a date as days since 1899-12-30; counting in UTC keeps it free of time-zone shifts
+function excelSerialToISODate(serial) {
+  return new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86400000).toISOString().slice(0, 10);
 }
 
 function toISODate(date) {

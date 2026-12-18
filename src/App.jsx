@@ -15,6 +15,7 @@ import {
   Link2,
   Check,
   Menu,
+  FileDown,
 } from 'lucide-react';
 import EmployeeDirectory from './components/EmployeeDirectory';
 import EmployeeForm from './components/EmployeeForm';
@@ -23,7 +24,12 @@ import GoogleSheetsModal from './components/GoogleSheetsModal';
 import HrLogin from './components/HrLogin';
 import ChangePasswordModal from './components/ChangePasswordModal';
 import PrintView from './components/PrintView';
-import { exportToCsv, exportToExcel, parseSpreadsheetFile } from './services/excelService';
+import {
+  downloadImportTemplate,
+  exportToCsv,
+  exportToExcel,
+  parseSpreadsheetFile,
+} from './services/excelService';
 import { downloadEmployeePdf } from './services/pdfService';
 import { storedFields, validateFields } from './data/validation';
 import { hasLocalPassword, setLocalPassword, verifyLocalPassword } from './services/hrPassword';
@@ -132,6 +138,7 @@ export default function App() {
   const [sheetModalOpen, setSheetModalOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [importMenuOpen, setImportMenuOpen] = useState(false);
   // Phones: the HR actions sit in one "More" menu so the top bar stays a single row
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [copiedEmpLink, setCopiedEmpLink] = useState(false);
@@ -141,6 +148,7 @@ export default function App() {
 
   const fileInputRef = useRef(null);
   const exportMenuRef = useRef(null);
+  const importMenuRef = useRef(null);
   const moreMenuRef = useRef(null);
   const topbarRef = useRef(null);
 
@@ -172,6 +180,9 @@ export default function App() {
       if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
         setExportMenuOpen(false);
       }
+      if (importMenuRef.current && !importMenuRef.current.contains(e.target)) {
+        setImportMenuOpen(false);
+      }
       if (
         moreMenuRef.current &&
         !moreMenuRef.current.contains(e.target) &&
@@ -183,6 +194,7 @@ export default function App() {
     const handleEscape = (e) => {
       if (e.key === 'Escape') {
         setExportMenuOpen(false);
+        setImportMenuOpen(false);
         setMoreMenuOpen(false);
       }
     };
@@ -764,17 +776,42 @@ export default function App() {
                   <span className="btn-label-lg">Sheet</span>
                 </button>
 
-                <button
-                  type="button"
-                  className="btn btn-secondary topbar-secondary"
-                  disabled={syncing}
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Import Excel / CSV"
-                  aria-label="Import Excel / CSV"
-                >
-                  <Upload size={15} />
-                  <span className="btn-label-lg">Import</span>
-                </button>
+                <div className="dropdown topbar-secondary" ref={importMenuRef}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={syncing}
+                    onClick={() => setImportMenuOpen((o) => !o)}
+                    title="Import Excel / CSV, or download the blank template"
+                    aria-label="Import"
+                  >
+                    <Download size={15} />
+                    <span className="btn-label-lg">Import</span>
+                    <ChevronDown size={14} />
+                  </button>
+                  {importMenuOpen && (
+                    <div className="dropdown-menu">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImportMenuOpen(false);
+                          fileInputRef.current?.click();
+                        }}
+                      >
+                        Upload Excel / CSV file
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImportMenuOpen(false);
+                          downloadImportTemplate();
+                        }}
+                      >
+                        Download blank template
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -792,7 +829,7 @@ export default function App() {
                       title="Export Excel or CSV"
                       aria-label="Export"
                     >
-                      <Download size={15} />
+                      <Upload size={15} />
                       <span className="btn-label-lg">Export</span>
                       <ChevronDown size={14} />
                     </button>
@@ -955,17 +992,21 @@ export default function App() {
                     disabled={syncing}
                     onClick={fromMoreMenu(() => fileInputRef.current?.click())}
                   >
-                    <Upload size={16} />
+                    <Download size={16} />
                     <span>Import Excel / CSV</span>
+                  </button>
+                  <button type="button" onClick={fromMoreMenu(downloadImportTemplate)}>
+                    <FileDown size={16} />
+                    <span>Download Import Template</span>
                   </button>
                   {records.length > 0 && (
                     <>
                       <button type="button" onClick={fromMoreMenu(handleExportExcel)}>
-                        <Download size={16} />
+                        <Upload size={16} />
                         <span>Export Excel (.xlsx)</span>
                       </button>
                       <button type="button" onClick={fromMoreMenu(handleExportCsv)}>
-                        <Download size={16} />
+                        <Upload size={16} />
                         <span>Export CSV (.csv)</span>
                       </button>
                     </>
@@ -1034,6 +1075,7 @@ export default function App() {
               onDownload={handleDownloadPdf}
               downloadingId={downloadingId}
               onImportClick={() => fileInputRef.current?.click()}
+              onDownloadTemplate={downloadImportTemplate}
               onOpenSheetSetup={() => setSheetModalOpen(true)}
             />
           ) : (

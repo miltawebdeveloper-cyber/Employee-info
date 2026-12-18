@@ -38,7 +38,9 @@ export async function exportToExcel(records, includeExtended = false) {
 
 export async function parseSpreadsheetFile(file) {
   const [XLSX, buffer] = await Promise.all([loadXlsx(), file.arrayBuffer()]);
-  const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+  // Excel dates are read as day numbers (not JS Dates, which land a day early in India) and
+  // CSV text is kept exactly as written, so "+91…" and leading zeros survive
+  const workbook = XLSX.read(buffer, { type: 'array', raw: true });
   const firstSheetName = workbook.SheetNames[0];
   if (!firstSheetName) {
     throw new Error('The uploaded file has no sheets.');
@@ -69,6 +71,19 @@ export async function parseSpreadsheetFile(file) {
   }
 
   return imported;
+}
+
+/**
+ * The blank, formatted import sheet (public/employee-import-template.xlsx, built by
+ * `npm run template` from the same column list the import reads).
+ */
+export function downloadImportTemplate() {
+  const link = document.createElement('a');
+  link.href = `${import.meta.env.BASE_URL}employee-import-template.xlsx`;
+  link.download = 'Employee-Import-Template.xlsx';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
 }
 
 function triggerDownload(blob, filename) {
